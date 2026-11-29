@@ -4,7 +4,7 @@
 
 基于 **Tauri 2、Vue 3 和 Rust** 的可扩展桌面工具箱。通过内置工具、外置 JavaScript 插件和原生 Sidecar，把进程管理、桌面操作与模型调用放在同一个工作台中。
 
-[下载安装](https://github.com/wuxinoob/toolkit/releases/latest) · [插件商店](https://github.com/wuxinoob/toolkit_plugins) · [v0.1.8 更新说明](docs/releases/v0.1.8.md) · [插件开发](docs/plugin-dev/README.md) · [文档导航](docs/README.md)
+[下载安装](https://github.com/wuxinoob/toolkit/releases/latest) · [插件商店](https://github.com/wuxinoob/toolkit_plugins) · [v0.1.9 更新说明](docs/releases/v0.1.9.md) · [插件开发](docs/plugin-dev/README.md) · [文档导航](docs/README.md)
 
 目前交付 **Windows x64** 安装包（NSIS `.exe` / MSI `.msi`），运行依赖 WebView2 Runtime。
 

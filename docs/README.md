@@ -15,7 +15,8 @@
 | [STARTUP-ANALYSIS.md](STARTUP-ANALYSIS.md) | 开发启动时间线、首屏依赖与窗口显示时序 |
 | [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md) | 自动开发阶段、验证结果与下一步 |
 | [I18N-UPGRADE.md](I18N-UPGRADE.md) | 中英语言、多窗口、原生托盘与插件国际化的分阶段计划 |
-| [v0.1.8](releases/v0.1.8.md) | 当前已发布版本：模型、原生通信和插件语言接口 |
+| [v0.1.9](releases/v0.1.9.md) | 本次补丁：浮窗输入焦点、SDK 类型与接口文档对齐 |
+| [v0.1.8](releases/v0.1.8.md) | 模型、原生通信和插件语言接口的功能基线 |
 
 ## 历史与计划
 
