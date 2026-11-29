@@ -57,45 +57,16 @@ transport (how bytes move)  ×  codec (how a message is framed)
 |---|---|---|
 | `json-envelope` | one JSON object per message | `invoke`, `Channel<Envelope>` |
 | `line-json` | one JSON object per `\n` line | sidecar stdio pipes |
-| `raw-binary` | 1 kind byte + payload (`0x01` data, `0x02` end, `0x03` exit, `0x04` err) | `Channel<InvokeResponseBody>`, PTY bytes, one-shot replies (`rpc-raw`) |
+| `raw-binary` | byte payload; channel-raw streams add a kind byte, one-shot answers do not | raw Channel, PTY bytes and rpc-raw |
 | `object` | by reference, no serialization | the window-local bus |
 
 Keeping these apart is what makes the schemes interchangeable: the same
 producer serves `channel-json` and `channel-raw` unchanged, because only the
 sink changes.
 
-### Measured: what the codec choice actually costs
+### Codec costs
 
-`npm run bench` runs the codecs directly (pure JavaScript, identical in the app
-and in Node) and reports median ns/op. It is deliberately **not** part of
-`npm test`: it is timing-dependent, and a flaky benchmark in CI is worse than no
-benchmark. It measures the codec only — `invoke` / `Channel` / `emit` cost needs
-a live webview and is excluded.
-
-On a 4 KiB PTY-shaped chunk (node v22, x64):
-
-| path | ns/op | wire size |
-|---|---|---|
-| `json-envelope` (byte array as JSON numbers) | 178 982 | 14 660 B |
-| `raw-binary` | 1 415 | 4 097 B |
-| `rawToEnvelope` (consumer decode path) | **41** | — |
-
-Three things worth knowing:
-
-- **Byte streams must go raw.** JSON is ~126× slower and inflates the frame
-  3.6× for a 4 KiB chunk. This is why `pty-stream` is `raw-binary`.
-- **Raw decoding is nearly free** (41 ns) because it hands back a `subarray`
-  *view*, not a copy. The cost is on the producing side, where the frame is
-  allocated and copied. So a raw consumer is cheap even at high frame rates.
-- **`line-json` is not free**: +25 % over `json-envelope` for a small frame and
-  +60 % for a 1 KB document (the same codec plus a newline and a trailing-newline
-  trim). It exists because a sidecar pipe needs a delimiter, not because it is
-  cheap.
-
-For tiny control frames, `raw-binary` is ~20 % *costlier* than `json-envelope`
-(more per-field work, no JSON fast path) — but it cannot carry a nested object
-at all, so for control messages that is a capability limit rather than a
-trade-off. The scheme table encodes exactly this split.
+Run `npm run bench` to measure codecs on the current environment. It measures serialization and framing, not Tauri IPC or WebView delivery, and is kept outside deterministic tests. Raw views can avoid an extra JavaScript decode copy; this does not imply zero-copy IPC. Line JSON requires line framing, while control envelopes carry structured fields. Choose by data semantics and measured workload rather than a historical timing ratio.
 
 ---
 
@@ -226,106 +197,26 @@ that rejection into the same `ProtocolError`, so a caller still branches on
 
 ## 4. The plugin-facing API
 
-Plugins never pick a wire format and never import a Tauri API. They declare
-what they need and the hub resolves the scheme:
+Plugins use the shared SDK instead of importing Tauri. Method signatures, parameters and examples are maintained in [the plugin API](plugin-dev/api.md); the ctx/bridge matrix is maintained only in [bridge.md](plugin-dev/bridge.md). Field definitions and the partial TypeScript surface live in [sdk](../sdk/types/README.md).
 
-```js
-ctx.rpc(svc, act, params, { timeoutMs })  // rpc
-ctx.bytes(svc, act, params, { timeoutMs })// rpc-raw — the same call, answered with bytes
-ctx.binary.open(size, { timeoutMs })      // bounded byte transfer; see BINARY-IPC.md
-ctx.fs.open / createWriter                // scoped, file-backed byte access
-ctx.storage.get / set / remove / keys     // rpc
-ctx.subscribe / once / publish            // event-bus by default
-ctx.events.on / once / emit               // in-process
-ctx.bus.subscribe / once / publish        // event-bus
-ctx.stream(provider, ch, handlers)        // channel-json
-ctx.streamRaw(provider, ch, handlers)     // channel-raw
-ctx.sidecar(ch, { exe, args })            // stdio-line
-ctx.pty(ch, { program, args })            // pty-stream
-ctx.uplink(ch, { sink })                  // channel-in — push frames TO the host
-ctx.sessions()                            // rpc (host) — the unified registry
-ctx.schemes()                             // the scheme table (local, no IPC)
-ctx.schema()                              // what this host supports
-ctx.onHotkey(action, fn)                  // a declared global hotkey
-ctx.protocol                              // the envelope constructors + constants
-ctx.files.pick / save / message / sha256  // native dialogs and streaming file hash
-ctx.clipboard.read / write / watch        // text via rpc + channel-json
-ctx.clipboard.formats / watchFormats     // Windows format snapshots and revision
-ctx.clipboard.readImage                  // rpc-raw (PNG bytes)
-ctx.screen.monitors                     // rpc (metadata)
-ctx.screen.capture                       // rpc-raw (PNG bytes)
-ctx.ui.el / render / notify / notifyOS    // the component factory and toasts
-ctx.registerView(viewId, render)          // a view in the main window
-ctx.focusView(viewId)                     // bring one of YOUR views forward
-ctx.onDrop(fn)                            // files dropped on YOUR active view
-                                          //   (a plugin window uses bridge.onDrop, same shape)
-ctx.windows.create / control / exists     // multi-window (the one non-envelope corner)
-ctx.closeStream(ch) / ctx.log.*           // teardown and diagnostics
-```
+### Subscription completion and callback payloads
 
-### The scheme never changes the shape of a call
+`subscribe` / `once` / `publish` return promises on every event scheme, including in-process. Await subscription before publishing when the first message matters; await the returned unsubscribe function when releasing it.
 
-`subscribe` / `once` / `publish` are **async on every scheme** — including the
-synchronous in-process one — and `ctx.events` / `ctx.bus` differ only in their
-default scheme. That is deliberate: a caller can move a subscription between
-schemes, or be pointed at a different one entirely, without rewriting the call
-site. If one scheme were sync and another async, the scheme would be leaking
-into every caller.
+`ctx.events` callbacks receive the raw payload. `ctx.bus` and the default top-level event-bus callbacks receive an `evt` envelope with the payload in `env.p`. Changing schemes can require changing callback payload handling. Publishing does not await asynchronous listeners or acknowledge business consumption.
 
-`ctx.events` and `ctx.bus` are conveniences over the same three methods; the
-underlying pair is `hub.subscribe(pluginId, topic, fn, { scheme })` and
-`hub.publish(pluginId, topic, payload, { scheme })`.
+`i18n.onChange` is a local state observer outside these event-scheme methods: it synchronously returns an unsubscribe function and delivers a raw locale snapshot without initial replay. `onDrop` returns a promise of an unsubscribe function on both window surfaces. See the API page for each method's return type.
 
-`ctx.protocol` exists because external plugins are loaded from a Blob URL as a
-single-file ESM and **cannot import** the protocol module. Handing over the
-constructors keeps a drop-in plugin building envelopes with the same code the
-host uses, instead of hard-coding the shape. It comes from one module
-(`protocol/contract.js`) and is frozen, so the two window surfaces cannot drift
-apart.
+The frozen `protocolContract()` supplies envelope constructors and constants to single-file external plugins that cannot import the host module.
 
 ### Two version numbers
 
-| version | what it covers | where |
+| version | what it covers | source |
 |---|---|---|
-| `protocol.version` | the **envelope shape on the wire** | `protocol/envelope.rs` / `envelope.js` |
-| `protocol.api` | the **JavaScript surface** a plugin codes against (`ctx` / `bridge`) | `protocol/contract.js` |
+| `protocol.version` | envelope shape on the wire | protocol/envelope.rs and envelope.js |
+| `protocol.api` | JavaScript surface exposed to plugins | protocol/contract.js |
 
-They move independently, so they are tracked separately. A plugin declares the
-host API it was built for in its manifest:
-
-```jsonc
-{ "id": "probe.demo", "version": "0.1.0", "api": 14, … }
-```
-
-If the declaration does not match, the host records it on the plugin row and the
-boot trace says so:
-
-```
-  plugin probe.demo: active [built for host API 4, this host provides 5 — re-deploy the plugin if it misbehaves]
-```
-
-A mismatch is a **warning, not a failure** — a plugin built for an older shape
-may work fine for what it uses. The point is that it is diagnosable. This was
-added after a real incident: `ctx.events.on` became async (api 2), and an
-already-deployed plugin calling the returned value directly failed with the
-cryptic `off is not a function`. **API 2 is a breaking change** — any plugin
-built for api 1 that calls the result of `subscribe`/`on` synchronously must be
-re-deployed.
-
-**API 5 is one too**: `ctx.screen.capture()` answers with the PNG itself
-(`Uint8Array`) instead of `{ png: <base64>, … }`, and `ctx.rpc('screen',
-'capture')` is gone. A plugin built for 4 that reads `shot.png` gets `undefined`
-— silently, because a typed array has no such property. The replacement is one
-line: `URL.createObjectURL(new Blob([png], { type: 'image/png' }))`. Built-in plugins ship with the host and cannot go stale, which is
-why only external examples declare `api`.
-
-A secondary window gets **almost** the same surface through `bridge`
-(`src/host/pluginwin-host.js`): 33 capabilities on both sides, and exactly 8
-one-sided — `ui` / `windows` / `registerView` / `focusView` exist only
-on `ctx`, while `label` / `close` / `drag` / `dispose` exist only on `bridge`.
-The differences are deliberate except for `ui.notifyOS`, which is collateral.
-Full matrix and the substitute for each:
-[`plugin-dev/bridge.md`](plugin-dev/bridge.md).
+They move independently. An external manifest declares its host API, for example `"api": 14`. A mismatch produces a diagnostic warning rather than rejecting the plugin; compatibility still depends on the methods used. Breaking changes and additions are recorded once in [the contract history](../src/protocol/contract.js). Window-specific capabilities are listed in [bridge.md](plugin-dev/bridge.md).
 
 ### Timeouts
 
@@ -387,58 +278,13 @@ discovering it by being denied.
 
 ## 5. Entry points (native)
 
-Every native entry point is one of a small table-driven family, and the gateway
-contains no per-service and no per-transport branching.
+The JSON gateway `plugin_rpc` validates the request and permission, selects the service and validates its action. Service failures, including unknown actions or services after dispatch is reached, return an `err` envelope. Invalid requests or worker failures can reject the invocation; the JS transport normalizes them as transport errors.
 
-```rust
-plugin_rpc(plugin_id, msg: Envelope) -> Result<Envelope, String>
-```
-The uplink. Returns `Ok(Envelope)` for **every service-level outcome** — a `res`
-or an `err` — so callers have one shape to switch on. `Err(String)` is reserved
-for protocol breakage (malformed envelope, unknown service).
+`plugin_rpc_raw` uses the same service and permission declarations, returns bare bytes on success, and rejects with `{code,msg}` on failure. It never prepends a stream kind byte to a screenshot or other one-shot answer.
 
-```rust
-plugin_stream_open(plugin_id, provider, ch, params, on_frame: Channel<Envelope>)
-plugin_stream_open_raw(plugin_id, provider, ch, params, on_frame: Channel<InvokeResponseBody>)
-plugin_stream_close(plugin_id, ch)
-```
-The downlink. Streams are a separate command family because opening one hands
-the host an IPC `Channel` handle, which cannot travel inside a JSON
-request/response — but they are registered in a table exactly like services.
+Push streams pass a Tauri Channel through dedicated open/close commands. Memory and file byte transfers use dedicated commands with caller ownership checks. Sidecar host calls use registered native handlers and an optional independent raw lane. Their full names and the authoritative service/action table are maintained in [INTERFACES.md](INTERFACES.md).
 
-```rust
-plugin_register(plugin_id, permissions)
-```
-Declares a plugin's permissions. Called once per plugin at load time.
-
-### Routing
-
-```rust
-match table().iter().find(|s| s.name() == service) {
-    None => Err(format!("unknown service `{service}` (known: {})", names)),
-    Some(s) if !s.actions().contains(&action) =>
-        Err(format!("unknown action `{service}/{action}` (known: {})", s.actions().join(", "))),
-    Some(s) => s.dispatch(app, plugin_id, action, params),
-}
-```
-
-Adding a capability is a new table entry. `lib.rs` does not change.
-
-The nine services: `storage`, `host`, `proc`, `stream`, `bus`, `hotkey`,
-`notify`, `clipboard`, `screen`.
-
-The five above are the whole **data plane**. The rest of the invoke handler is
-host-side management that a plugin cannot reach — plugin discovery
-(`plugin_scan` / `plugin_info` / `plugin_read_entry` / `plugin_open_dir`),
-autostart (`host_autostart_get` / `host_autostart_set`), orphan reaping
-(`plugin_reap_orphans`) and `plugin_dialog`, which is a raw command because a
-modal dialog needs the main thread's message loop and the gateway is
-synchronous. **Every command is `async fn`** — a non-async Tauri command runs on
-the message thread and blocks every window, and the symptom is "the UI is
-laggy", not "a command blocked". `tests/main-thread.test.mjs` enforces it. The
-full current inventory is in [`INTERFACES.md`](INTERFACES.md) §1.
-
----
+Synchronous service work runs in the blocking pool; asynchronous services use their async dispatch. Window, preference, credential and plugin discovery operations remain host management. Execution and trust boundaries are defined in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 6. Permissions
 
@@ -453,18 +299,11 @@ is **denied**, so bypassing `ctx` and calling `invoke` directly still gets a
 how host-originated calls (Settings reading a plugin's storage, the selftest)
 reach the gateway.
 
-> ⚠️ **Known gap: identity is claimed, not proven.** `plugin_rpc` takes the
-> plugin id as a caller-supplied argument, and `__host__` is allowed everything —
-> so a plugin sharing the main window's JS context can reach every service by
-> naming itself `__host__`. The fix is "token is identity" (Rust mints a token at
-> `plugin_register`, the gateway takes the token instead of an id). Analysis and
-> work estimate: [`COMMS-AUDIT-2026-09-23.md`](COMMS-AUDIT-2026-09-23.md) §1;
-> classification and priority: [`INTERFACE-REVIEW-2026-09-27.md`](INTERFACE-REVIEW-2026-09-27.md) §3.
+> **Trust boundary:** WebView plugin identity is still caller-supplied, and plugins share the main-window execution context. The native permission gate does not isolate malicious plugins in that context. Tokens alone do not provide isolation. Current constraints are maintained in [the architecture](ARCHITECTURE.md#信任边界); the original evidence is archived in [the communication audit](archive/COMMS-AUDIT-2026-09-23.md).
 
-### One capability, one permission
+### Permissions compose by operation
 
-Each scheme is gated by the permission of the service that backs it, so a
-capability never requires two declarations:
+Each operation checks its service permission and any additional data/resource permissions. Compound capabilities can require multiple declarations: clipboard watching needs stream and clipboard permissions; captureResource needs screen and binary permissions.
 
 | scheme | permission | why |
 |---|---|---|
@@ -482,10 +321,7 @@ capability never requires two declarations:
 
 Two rules make the set easy to reason about:
 
-- **Observation is not a capability.** Subscribing to a topic, reading your own
-  hotkey, and closing a stream you opened are all ungated. Only acts that reach
-  beyond the plugin — publishing to every window, running a binary, controlling
-  windows — carry a permission.
+- Event-bus subscriptions and declared hotkey delivery are ungated. Reading operating-system data remains permission-gated, including clipboard watching. The complete permission set is maintained in [manifest.md](plugin-dev/manifest.md#permissions--权限清单).
 - **`ctx.closeStream` is ungated** because opening a stream already required the
   capability and it can only touch streams the plugin itself registered (the hub
   keys them by plugin id). Closing is strictly weaker than opening.
@@ -501,7 +337,7 @@ anything not listed **before** dispatching:
 
 ```json
 {"v":1,"kind":"err","id":3,"code":"unknown_action",
- "msg":"unknown action `storage/nope` (known: get, set, remove, keys)"}
+ "msg":"unknown action `storage/nope` (json: get, set, remove, keys; bytes: none)"}
 ```
 
 The declaration is authoritative rather than documentation: the same list backs
@@ -646,12 +482,8 @@ And a sidecar answers in the same vocabulary:
 
 ## 原生 Sidecar 调用宿主
 
-HOST_API 9 增加 `ctx.llm` / `bridge.llm` 和 `sidecars`。模型服务通过相同的 `start` / `next` / `cancel` 拉取契约服务 WebView 与原生进程；独立命名管道按进程实例绑定身份，与既有 stdio 业务协议并存。管道采用长度前缀和信封版本 1，只开放显式注册的服务，凭据管理不在插件能力面。
+WebView 与原生进程复用调用上下文、服务动作及字段契约。每个 Sidecar 实例通过独立 Windows 命名管道绑定身份，控制帧为 u32le 长度前缀 JSON 信封；字节资源另走独立 raw lane。保留原 stdin/stdout 业务协议，不将宿主调用经前端转发。
 
-HOST_API 10 增加通用封存资源、Sidecar 独立原始字节通道、模型图片输入和原生 ROI 截图。原生控制信封仍为版本 1，WebView scheme 数量不变。
+`host/schema` 仅公布此连接可用的服务与动作；原生注册清单集中在 [INTERFACES](INTERFACES.md)。语言服务为只读快照，资源交接受接收方与生命周期约束，模型调用还需用户授权；字段发现不代替这些运行时检查。
 
-HOST_API 12 增加模型配置的思考等级策略。`llm/profiles` 返回 `reasoning` 元数据，`start` 接受 `reasoningEffort` 并应用宿主默认值与允许范围；WebView 和原生 Sidecar 共用同一 Rust 实现。LLM schema 版本为 2，增加 `reasoningEffort:true`；控制信封版本保持 1。
-
-HOST_API 13 增加资源 identity/export/import/revoke、可靠 stdio 顺序消费、有界 stdin writer 和批量字节预算。WebView 与 Sidecar 共用能力版本来源和 schema.contracts 字段定义，Sidecar 只公布实际开放的服务/动作；定义不能代替用户授权或动态预算。信封版本保持 1。
-
-分帧、能力发现、资源预算、取消与生命周期见 [LLM 与 Sidecar 协议](LLM.md)。前端的 9 个 scheme 描述不因此增加；原生管道并非又一条 WebView scheme。
+分帧、流控与调用示例见 [LLM 与 Sidecar](LLM.md)，字节格式和预算见 [BINARY-IPC](BINARY-IPC.md)。该原生通道不增加 WebView scheme 或改变信封版本。

@@ -185,7 +185,7 @@ rpc -> my.plugin proc/spawn 1ms err: plugin `my.plugin` lacks permission `rpc:pr
 （**不在这个文件里**），它反映的是作者**想**说什么；trace 反映**实际发生**了什么。
 
 > ⚠️ **第一列是「调用方自称的身份」，不是宿主核实的身份。**
-> 这个区别本身是个已知问题 —— 见 [COMMS-AUDIT](../COMMS-AUDIT-2026-09-23.md)。
+> 这个区别本身是个已知问题 —— 见 [COMMS-AUDIT](../archive/COMMS-AUDIT-2026-09-23.md)。
 > trace 刻意把它印在最前面，因为**一个 `__host__` 出现在插件的调用里就是那个形状**。
 
 ### ③ 调试句柄

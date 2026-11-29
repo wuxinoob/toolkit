@@ -327,7 +327,7 @@ end   <- my.plugin pty-stream ch=term
 | `err: … is not registered …` | 插件没注册成功，宿主 fail-closed 拦下了 |
 
 **第一列是「调用方自称的身份」，不是宿主核实的身份。** 一个 `__host__` 出现在插件的
-调用里就是伪造的形状 —— 见 [COMMS-AUDIT](../COMMS-AUDIT-2026-09-23.md)。
+调用里就是伪造的形状 —— 见 [COMMS-AUDIT](../archive/COMMS-AUDIT-2026-09-23.md)。
 
 **payload 会被截断到 80 字符** —— 够你认出「是不是我以为的那条消息」，
 又不会把日志刷爆（也不至于让一个 token 落进文件）。

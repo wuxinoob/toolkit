@@ -2,6 +2,8 @@
 
 /// Show through Tauri so its visibility state stays in sync with the OS.
 /// The caller runs this on the window's event-loop thread.
+/// The local Tao patch makes its ShowWindow call honor this guard's
+/// WS_EX_NOACTIVATE bit; the style alone cannot prevent programmatic activation.
 pub fn present_inactive(
     window: &tauri::Window,
     show: bool,

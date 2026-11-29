@@ -7,11 +7,9 @@
 //! — which is the case the toast cannot serve at all, because a toast only
 //! exists inside a window the user may not be looking at.
 //!
-//! **Why a gateway service and not a raw async command like `plugin_dialog`**:
-//! `NotificationBuilder::show()` is synchronous and needs no message loop, so it
-//! is safe inside the (main-thread) gateway. The dialog needed a raw async
-//! command precisely because it DOES block. Same rule, different answer — the
-//! deciding factor is whether the call blocks.
+//! Notification work uses the synchronous service dispatch on the blocking
+//! pool. Dialogs use a dedicated async command and the native dialog helper;
+//! neither path should perform blocking work on the window message thread.
 //!
 //! A plugin never touches `@tauri-apps/plugin-notification` (it cannot import
 //! it); it calls `ctx.ui.notifyOS(...)` and the host does the rest.

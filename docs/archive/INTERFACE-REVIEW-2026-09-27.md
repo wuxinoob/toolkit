@@ -1,4 +1,4 @@
-> 历史审计（日期见标题），不作为当前接口清单；现状与未解决问题见 [架构说明](ARCHITECTURE.md)。
+> 历史审计（日期见标题），不作为当前接口清单；现状与未解决问题见 [架构说明](../ARCHITECTURE.md)。
 
 # 接口分类、核查与优化方向（2026-09-27）
 
@@ -41,7 +41,7 @@
 | **稳定度** | 高。加字段是加键，不改已有键的语义 |
 | **谁依赖** | 宿主（发现、代注册、权限闸）与**用户**（在 Settings 里看得见） |
 | **被什么验证** | `tests/plugins.test.mjs`（JSON 与代码里的 manifest 必须一致、能力必须为真）；`hygiene.test.mjs`（文档不重复） |
-| **文档** | [`plugin-dev/manifest.md`](plugin-dev/manifest.md) |
+| **文档** | [`plugin-dev/manifest.md`](../plugin-dev/manifest.md) |
 | **缺口** | `contributes` 没有 JSON Schema，拼错键名只会被静默忽略（只有 `views` 因为 `registerView` 校验而幸免） |
 
 ### B. 契约面 — `ctx`（主窗口）与 `bridge`（插件窗口）
@@ -52,7 +52,7 @@
 | **稳定度** | **中。** 由 `HOST_API` 版本号（当前 **2**）显式管理，与线协议版本独立 |
 | **谁依赖** | 每一个插件。这是插件**唯一**的能力边界 |
 | **被什么验证** | `tests/plugin-interfaces.test.mjs` 只跑 `probe` 用到的那一部分；**两侧的对等性**由 `tests/plugin-docs.test.mjs` 从代码解析后精确比对（本轮新增，此前完全没有） |
-| **文档** | [`plugin-dev/api.md`](plugin-dev/api.md)（按任务组织）、[`PROTOCOL.md`](PROTOCOL.md) §4 |
+| **文档** | [`plugin-dev/api.md`](../plugin-dev/api.md)（按任务组织）、[`PROTOCOL.md`](../PROTOCOL.md) §4 |
 | **缺口** | 见 §3 的 P1：`ctx` 与 `bridge` 会静默漂移 |
 
 ### C. 服务面 — 网关的 9 服务 / 35 动作
@@ -63,7 +63,7 @@
 | **稳定度** | 高。动作清单是**权威声明**：网关按 `Service::actions()` 校验，`host/schema` 由同一份生成 |
 | **谁依赖** | `ctx.rpc` / `ctx.storage` / `ctx.clipboard` / `ctx.screen` … |
 | **被什么验证** | Rust 侧 4 条单元测试（路由表唯一、动作非空且唯一、schema 与表一致、提供者表）；`tests/codes.test.mjs`（错误码跨语言漂移） |
-| **文档** | [`INTERFACES.md`](INTERFACES.md) §2、[`PROTOCOL.md`](PROTOCOL.md) §5–§6、[`plugin-dev/api.md`](plugin-dev/api.md) |
+| **文档** | [`INTERFACES.md`](../INTERFACES.md) §2、[`PROTOCOL.md`](../PROTOCOL.md) §5–§6、[`plugin-dev/api.md`](../plugin-dev/api.md) |
 | **缺口** | `host/schema` **只到动作名，不到参数形状**（`INTERFACES.md` §8 的 P2-10）。插件仍需读文档才知道 `params` 长什么样 |
 
 ### D. 流面 — 推送提供者
@@ -74,7 +74,7 @@
 | **稳定度** | 中。加提供者是加一个表项 |
 | **谁依赖** | `ctx.stream(provider, ch, …)` / `ctx.streamRaw` / `ctx.clipboard.watch` |
 | **被什么验证** | `selftest` t07（json 流）、t08（raw 流）；Rust `stream_provider_table_is_registered` |
-| **文档** | [`PROTOCOL.md`](PROTOCOL.md) §3、[`INTERFACES.md`](INTERFACES.md) §3 |
+| **文档** | [`PROTOCOL.md`](../PROTOCOL.md) §3、[`INTERFACES.md`](../INTERFACES.md) §3 |
 | **缺口** | 提供者的**参数与钳制范围**（`intervalMs` / `count` / `chunks` / `chunkBytes`）只在 Rust 源码里，文档未列 |
 
 ### E. 上行面 — sink
@@ -85,7 +85,7 @@
 | **稳定度** | 低–中（目前只有一个 sink：`proc`） |
 | **谁依赖** | 需要喂自己 sidecar 的插件 |
 | **被什么验证** | `tests/uplink.test.mjs`（N 帧 = 1 次往返、批上限、能力声明、权限闸） |
-| **文档** | [`PROTOCOL.md`](PROTOCOL.md) §3「Uplink streams」、[`plugin-dev/api.md`](plugin-dev/api.md) |
+| **文档** | [`PROTOCOL.md`](../PROTOCOL.md) §3「Uplink streams」、[`plugin-dev/api.md`](../plugin-dev/api.md) |
 | **缺口** | sink 名单由 `host/schema.sinks` 公布，但文档没说明「加一个 sink 要做什么」 |
 
 ### F. 事件面 — 广播与窗口内事件
@@ -96,7 +96,7 @@
 | **稳定度** | 中。形状由宿主保证（两者都异步、`subscribe`/`once`/`publish` 同形） |
 | **谁依赖** | 多窗口插件、热键、文件拖放 |
 | **被什么验证** | `selftest` t09（广播往返）、t14（in-process 零 IPC）；`tests/plugin-bridge.test.mjs` |
-| **文档** | [`plugin-dev/api.md`](plugin-dev/api.md)「我要让两个窗口同步状态」 |
+| **文档** | [`plugin-dev/api.md`](../plugin-dev/api.md)「我要让两个窗口同步状态」 |
 | **缺口** | ⚠️ **回调形状不一致**：`event-bus` 给完整信封，`in-process` 给裸 payload（`COMMS-AUDIT` §2）。这直接违反「方案差异只体现在默认值上」这条声明 |
 
 ### G. 宿主命令面 — 13 个 `#[tauri::command]`
@@ -107,7 +107,7 @@
 | **稳定度** | 数据面稳定；管理操作随时可换（插件调不到） |
 | **谁依赖** | 只有宿主自己的代码 —— **除 `plugin_dialog` 外**，插件一律经 `ctx` |
 | **被什么验证** | `hygiene.test.mjs`（数量、必须全为 `async fn`、`lib.rs` 不得按服务名分支）；`tests/main-thread.test.mjs`（阻塞命令必须 `spawn_blocking`） |
-| **文档** | [`INTERFACES.md`](INTERFACES.md) §1 |
+| **文档** | [`INTERFACES.md`](../INTERFACES.md) §1 |
 | **缺口** | 管理操作与数据面共用一个文档章节，读者容易误以为 13 个都是插件能力。表里已分列「谁调用 / 在网关内 / 闸口」，可以更突出 |
 
 ### H. 表现面 — UI 词汇表
@@ -118,7 +118,7 @@
 | **稳定度** | 中。加组件是加一行 `import.meta.glob` 命中；**减令牌是破坏性变更** |
 | **谁依赖** | 每个画界面的插件 |
 | **被什么验证** | `tests/plugin-theme.test.mjs`；`tests/window-options.test.mjs`（插件窗口的宿主代码不许出现**任何**类名 —— 那个窗口零 CSS） |
-| **文档** | [`UI.md`](UI.md)、[`plugin-dev/ui.md`](plugin-dev/ui.md) |
+| **文档** | [`UI.md`](../UI.md)、[`plugin-dev/ui.md`](../plugin-dev/ui.md) |
 | **缺口** | 词汇表**其实是可以枚举的** —— `ctx.ui.components()` 就返回已装上的 tag 名，**但文档此前从没提过它**，所以插件作者只能读源码或抄一份会过期的节选。这是**文档缺口，不是 API 缺口**（本轮已在 `ui.md` 补上） |
 
 ### I. 线格式面 — 信封 / 编码 / 方案
@@ -129,7 +129,7 @@
 | **稳定度** | **最高（冻结）**：`PROTOCOL_VERSION = 1`；两侧 `validate()` 拒绝不匹配版本 |
 | **谁依赖** | 所有东西 |
 | **被什么验证** | `tests/protocol.test.mjs`、`tests/sdk-parity.test.mjs`、`tests/codes.test.mjs`（Rust↔JS 漂移）、`selftest` t01–t03 |
-| **文档** | [`PROTOCOL.md`](PROTOCOL.md)、[`MESSAGE-FRAMEWORK.md`](archive/MESSAGE-FRAMEWORK.md)（设计来由）、[`plugin-dev/architecture.md`](plugin-dev/architecture.md) §④ |
+| **文档** | [`PROTOCOL.md`](../PROTOCOL.md)、[`MESSAGE-FRAMEWORK.md`](MESSAGE-FRAMEWORK.md)（设计来由）、[`plugin-dev/architecture.md`](../plugin-dev/architecture.md) §④ |
 | **缺口** | 无结构性缺口。这是全套接口里**唯一真正做到了「声明即验证」**的一层，可以作为其他层的模板 |
 
 ---
@@ -170,7 +170,7 @@ reaching invoke() directly」这句注释与事实相反。
    经别名归一（`id`↔`pluginId`、`rpc`↔`request`）后**精确比对**：
    主窗口独有恰好是 5 个，插件窗口独有恰好是 4 个，多一个少一个都是红测试。
 2. 差异清单从 `api.md` 里**删掉**，成为独立的一页
-   [`plugin-dev/bridge.md`](plugin-dev/bridge.md)（唯一权威清单），
+   [`plugin-dev/bridge.md`](../plugin-dev/bridge.md)（唯一权威清单），
    `api.md` 只留摘要并链接过去 —— 同一份清单存在两处，就是先过期一处。
 3. 测试同时盯着那张表与代码，所以「文档说过、代码没有」和
    「代码有了、文档没说」都会失败。
@@ -183,8 +183,8 @@ reaching invoke() directly」这句注释与事实相反。
 理由是「拖放要按当前显示的视图路由」。那是**把问题想复杂了** —— 插件窗口只属于一个插件，
 归属写在 URL 里，路由这一层根本不存在。`bridge.onDrop` 已实现（纯净增益、不碰网关、
 不需要新权限），差异因此从 5 + 4 收敛到 **4 + 4**。
-现行拖放契约见 [`plugin-dev/api.md`](plugin-dev/api.md)，
-权威清单见 [`plugin-dev/bridge.md`](plugin-dev/bridge.md)。
+现行拖放契约见 [`plugin-dev/api.md`](../plugin-dev/api.md)，
+权威清单见 [`plugin-dev/bridge.md`](../plugin-dev/bridge.md)。
 
 顺带查出来两个**此前没人写对**的地方（都已修）：
 
@@ -236,7 +236,7 @@ reaching invoke() directly」这句注释与事实相反。
 
 ### 新增/修改一个接口时的清单
 
-细节见 [`plugin-dev/MAINTENANCE.md`](plugin-dev/MAINTENANCE.md) —— 一份可照着做的操作手册。
+细节见 [`plugin-dev/MAINTENANCE.md`](../plugin-dev/MAINTENANCE.md) —— 一份可照着做的操作手册。
 
 ---
 
@@ -253,7 +253,7 @@ reaching invoke() directly」这句注释与事实相反。
 | `plugin-dev/README.md` / `architecture.md` / `api.md` | 「实测九个内置插件总共 ~1.7s」 | 内置插件现为 **2 个** | 已修 |
 | `plugin-dev/README.md` | 文件表缺 `MAINTENANCE.md` 等 | 补齐 | 已修 |
 | `plugin-dev/api.md` | 「`ctx.log` 的输出会进宿主的调试日志」 | `log` 只到 console，**不落盘** | 已修 |
-| `plugin-dev/api.md` / `architecture.md` / `debugging.md` | 对等表与「`ui` 有意不镜像」的说法把 4 个真实缺口和 1 个连带缺席混为一谈 | 拆成 [bridge.md](plugin-dev/bridge.md) 的逐条矩阵 | 已修 |
+| `plugin-dev/api.md` / `architecture.md` / `debugging.md` | 对等表与「`ui` 有意不镜像」的说法把 4 个真实缺口和 1 个连带缺席混为一谈 | 拆成 [bridge.md](../plugin-dev/bridge.md) 的逐条矩阵 | 已修 |
 | `plugin-dev/{api,architecture,debugging}.md` | `../../COMMS-AUDIT-2026-09-23.md`（**链接指到仓库根**，404） | `../COMMS-AUDIT-2026-09-23.md` | 已修 |
 
 对照：`hygiene.test.mjs` 里已经有一模一样的教训 ——

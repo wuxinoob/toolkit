@@ -49,6 +49,7 @@ export interface ScreenApi {
   capture(request?: Omit<CaptureRequest, 'includeInfo'>): Promise<Uint8Array>;
   captureResource(request: CaptureRequest & {includeInfo: true}): Promise<{source: ResourceSource; capture: CaptureInfo}>;
   captureResource(request?: CaptureRequest & {includeInfo?: false}): Promise<ResourceSource>;
+  captureResource(request: CaptureRequest): Promise<ResourceSource | {source: ResourceSource; capture: CaptureInfo}>;
 }
 export interface LlmApi {
   profiles(): Promise<ModelProfile[]>;

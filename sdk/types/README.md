@@ -1,6 +1,6 @@
 # 插件数据接口类型
 
-`index.d.ts` 描述主窗口 ctx 和插件窗口 bridge 共用的 binary、fs、screen、llm 数据接口。可在插件的 TypeScript 项目中导入 PluginDataApi，或在 JavaScript 中通过 JSDoc 标注注入参数；不需要运行时 import 宿主模块。UI/窗口操作仍见 [插件 API](../../docs/plugin-dev/api.md)。
+`index.d.ts` 描述主窗口 ctx 和插件窗口 bridge 共用的 binary、fs、screen、llm、i18n 能力，是共享 SDK 的部分类型。可在插件的 TypeScript 项目中导入 PluginDataApi，或在 JavaScript 中通过 JSDoc 标注注入参数；不需要运行时 import 宿主模块。剪贴板、事件、进程与 UI/窗口等其他能力见 [插件 API](../../docs/plugin-dev/api.md) 及 [窗口差异表](../../docs/plugin-dev/bridge.md)。
 
 ```ts
 import type { PluginDataApi } from './path/to/toolkit/sdk/types';

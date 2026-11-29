@@ -1,6 +1,10 @@
 //! Hidden native WebViews: environment reuse, concurrent open and reopen.
 #[cfg(windows)]
 fn main() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
     use std::time::Duration;
     use tauri::Manager;
     use toolkit_lib::llm::{model_window, Host};
@@ -13,7 +17,14 @@ fn main() {
     );
     context.config_mut().app.windows.clear();
     let directory = data.path().join("webview");
+    let focused = Arc::new(AtomicUsize::new(0));
+    let focused_events = focused.clone();
     let app = tauri::Builder::default()
+        .on_window_event(move |_, event| {
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                focused_events.fetch_add(1, Ordering::SeqCst);
+            }
+        })
         .manage(Host::default())
         .manage(toolkit_lib::binary_ipc::Transfers::default())
         .invoke_handler(tauri::generate_handler![
@@ -23,11 +34,12 @@ fn main() {
         .unwrap();
     app.run(move |app,event| {
         if !matches!(event,tauri::RunEvent::Ready) {return;}
-        let foreground=unsafe {windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow()} as usize;
         let main=tauri::WebviewWindowBuilder::new(app,"main",tauri::WebviewUrl::External("about:blank".parse().unwrap()))
             .visible(false).focused(false).data_directory(directory.clone()).build().unwrap();
         let app=app.clone();
-        tauri::async_runtime::spawn(async move {
+        let exit_app=app.clone();
+        let focused=focused.clone();
+        let checks=tauri::async_runtime::spawn(async move {
             let result=tokio::time::timeout(Duration::from_secs(30),async {
                 let (a,b)=tokio::join!(model_window::get_or_create(app.clone(),main.clone()),model_window::get_or_create(app.clone(),main.clone()));
                 let first=a?;let second=b?;
@@ -47,14 +59,22 @@ fn main() {
                 tokio::time::timeout(Duration::from_secs(5),async {while app.get_webview_window("host-llm-settings").is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
                 let reopened=model_window::get_or_create(app.clone(),main.clone()).await?;
                 assert!(!reopened.is_visible().unwrap());assert_eq!(browser(&main).await,browser(&reopened).await);
-                assert_eq!(unsafe {windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow()} as usize,foreground);
+                // Other desktop apps may change foreground while these async
+                // checks run. Count our own focus events, including transient ones.
+                assert_eq!(focused.load(Ordering::SeqCst),0,"hidden test windows must never receive focus");
                 assert!(model_window::failure("create","HRESULT(0x80010108)").contains("Restart Toolkit"));
                 println!("PASS close/reopen, hidden windows preserve foreground and disconnected errors include recovery guidance");
                 Ok::<_,String>(())
             }).await;
-            let passed=matches!(&result,Ok(Ok(())));
+            result
+        });
+        tauri::async_runtime::spawn(async move {
+            // Observe assertion panics too, so a failed worker cannot leave the
+            // event loop running after the test has already failed.
+            let result=checks.await;
+            let passed=matches!(&result,Ok(Ok(Ok(()))));
             if !passed {eprintln!("FAIL model window checks: {result:?}");}
-            app.exit(if passed {0}else {1});
+            exit_app.exit(if passed {0}else {1});
         });
     });
 }

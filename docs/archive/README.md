@@ -7,6 +7,8 @@
 - [2026-09-17 通信评审](COMMUNICATION-REVIEW-2026-09-17.md)
 - [2026-09-18 评审复核](REVIEW-VERIFICATION-2026-09-18.md)
 - [2026-09-21 UI 评审](UI-REVIEW-2026-09-21.md)
+- [2026-09-23 通信审计](COMMS-AUDIT-2026-09-23.md)
+- [2026-09-27 接口分类与评审](INTERFACE-REVIEW-2026-09-27.md)
 - [旧架构交接快照](architecture-handoff.md)
 
 原 `plugin-dev/SUPPLEMENT.md` 的内容已并入插件 API/UI 手册，重复文档已删除。

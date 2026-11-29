@@ -18,6 +18,15 @@ async function screenshot() {
   // @ts-expect-error imported immutable resources expose no write method
   await imported.write(0,new Uint8Array());
 }
+async function screenshotWithMetadata(includeInfo: boolean) {
+  const result = await ctx.screen.captureResource({ includeInfo });
+  const source = 'source' in result ? result.source : result;
+  await ctx.binary.close(source.id);
+  // @ts-expect-error a dynamic option does not guarantee metadata
+  result.capture.bounds;
+  const plain = await ctx.screen.captureResource({ includeInfo: false });
+  await ctx.binary.close(plain.id);
+}
 // @ts-expect-error this is not an LLM role
 void ctx.llm.generate({messages:[{role:'admin',content:[]}]});
 // @ts-expect-error image blocks require a resource source

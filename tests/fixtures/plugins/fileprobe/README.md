@@ -69,11 +69,11 @@ rpc -> fileprobe.demo proc/spawn 1ms err: plugin `fileprobe.demo` lacks permissi
 ```
 
 **第一列是调用方自称的身份。** 这是刻意的 —— 见
-[`docs/COMMS-AUDIT-2026-09-23.md`](../../../docs/COMMS-AUDIT-2026-09-23.md)。
+[`docs/archive/COMMS-AUDIT-2026-09-23.md`](../../../../docs/archive/COMMS-AUDIT-2026-09-23.md)。
 
 ## 这个插件刻意不做的事
 
-这个示例只验证路径交接。前端文件内容读写可使用 [ctx.fs](../../../docs/plugin-dev/api.md#文件读写-ctxfs--bridgefs) 的原生选择器取得引用；已有路径可交给 Sidecar 自行读写。
+这个示例只验证路径交接。前端文件内容读写可使用 [ctx.fs](../../../../docs/plugin-dev/api.md#文件读写-ctxfs--bridgefs) 的原生选择器取得引用；已有路径可交给 Sidecar 自行读写。
 
 **它也不假装拖放能按元素定位。** Tauri 的拖放是**窗口级**的，
 而且 `dragDropEnabled` 默认开启时会压制 HTML5 的 `ondrop` ——

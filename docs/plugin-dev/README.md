@@ -12,22 +12,19 @@
 |---|---|
 | [architecture.md](architecture.md) | 五层架构，每层给什么保证、边界在哪 |
 | [manifest.md](manifest.md) | `plugin.json` 完整参考 |
-| [api.md](api.md) | `ctx` 全表面，按**任务**组织 |
+| [api.md](api.md) | 调用方法、字段语义与示例，按任务组织 |
 | [bridge.md](bridge.md) | **插件窗口 vs 主窗口**：`bridge` 与 `ctx` 差异的唯一权威清单 + 每处的替代写法 |
 | [ui.md](ui.md) | 界面怎么做：组件工厂 + 令牌 |
-| [storage.md](storage.md) | 本地读写：能写什么、落在哪、为什么不用 fs/sql/store |
+| [storage.md](storage.md) | 插件配置 KV 的并发与落盘；文件内容使用 API 页的 fs |
 | [debugging.md](debugging.md) | 出问题时按什么顺序查（**归因手册**） |
 | [recipes.md](recipes.md) | 常见功能的完整最小实现 |
 | [MAINTENANCE.md](MAINTENANCE.md) | **给接口维护者**：改了宿主，怎么保证这份手册不是第二份真相 |
 
-> 接口分了几类、每一类被什么验证、还欠什么，在
-> [`docs/INTERFACE-REVIEW-2026-09-27.md`](../INTERFACE-REVIEW-2026-09-27.md)。
-> 手册里凡是可以被机器读的事实（服务 / 动作 / 方案 / 权限 / 内置插件数量），
-> 都由 `tests/plugin-docs.test.mjs` 盯着 —— 数字写错会是一条红测试，不是一次静默漂移。
+当前接口分类见 [接口清单](../INTERFACES.md)，架构限制见 [架构](../ARCHITECTURE.md)。历史评审仅作为证据保留在 [archive](../archive/README.md)。
 
 ---
 
-## 文档状态（核对于 2026-11-27）
+## 文档状态（核对于 2026-11-28）
 
 「由什么盯着」那一列是**真的测试**，不是承诺：改错这些事实，`npm run test` 会红，
 而且报出的是具体哪一行该写什么。
@@ -37,7 +34,7 @@
 | [architecture.md](architecture.md) | 已更新 | 9 个方案 id、15 项自检、内置插件名单 |
 | [bridge.md](bridge.md) | **本手册的对等权威清单** | 检查两侧实际构造的 SDK 对象（含 `onDrop` 的 `info` 差异） |
 | [manifest.md](manifest.md) | 已更新 | 权限集合与代码**双向**比对（多写少写都失败） |
-| [api.md](api.md) | 已更新 | 能力摘要与 bridge 对等表同步；数据 API 类型示例需编译通过 |
+| [api.md](api.md) | 已更新 | 引用唯一 bridge 矩阵；数据类型和关键调用示例需运行或编译通过 |
 | [ui.md](ui.md) | 已更新 | 组件词汇表数量、`.tb-*` 类名必须在 CSS 里真的存在 |
 | [debugging.md](debugging.md) | 已更新 | 15 项自检；`ctx.log` 的落点说法 |
 | [recipes.md](recipes.md) | 已更新 | 引用的示例路径必须存在 |

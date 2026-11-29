@@ -186,19 +186,15 @@ test('INTERFACES.md counts the native commands correctly', () => {
   const doc = readFileSync(path.join(root, 'docs', 'INTERFACES.md'), 'utf8');
   assert.match(
     doc,
-    new RegExp(`\\|\\s*${commands} 个原生命令`),
-    `INTERFACES.md's summary must say "${commands} 个原生命令" (the code has ${commands}:\n  ${names.join(', ')})`,
-  );
-  assert.match(
-    doc,
     new RegExp(`^## 1\\. 原生入口：${commands} 个命令$`, 'm'),
     `the §1 heading must say "## 1. 原生入口：${commands} 个命令"`,
   );
   // …and the table must actually have that many rows, or the heading is a label
   // on the wrong list.
-  const table = doc.slice(doc.indexOf('## 1. 原生入口'));
-  const rows = [...table.matchAll(/^\|\s*\d+\s*\|/gm)].length;
-  assert.equal(rows, commands, `§1's table has ${rows} rows but there are ${commands} commands`);
+  const table = doc.slice(doc.indexOf('## 1. 原生入口'), doc.indexOf('\n## 2.'));
+  const rows = [...table.matchAll(/^\|\s*\d+\s*\|\s*`(\w+)`\s*\|/gm)].map(match => match[1]);
+  assert.equal(rows.length, commands, `§1's table has ${rows.length} rows but there are ${commands} commands`);
+  assert.deepEqual(rows.sort(), names.sort(), 'the documented native command names must match the code exactly');
 });
 
 /**

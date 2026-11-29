@@ -65,21 +65,17 @@ await ctx.storage.keys()              // → string[]
 ## 我要让两个窗口同步状态
 
 ```js
-// 广播（所有窗口都能收到）
-await ctx.bus.publish('my.topic', { n: 1 });     // 权限 rpc:bus
-
-// 订阅（不要权限）
-const off = ctx.bus.subscribe('my.topic', (env) => {
-  // ⚠️ 回调收到的是**完整信封**，你的 payload 在 `env.p` —— 不是回调参数本身
+// 先等待订阅完成，再发布。广播不会补发订阅前的消息。
+const off = await ctx.bus.subscribe('my.topic', (env) => {
+  // 回调收到完整信封，业务数据在 env.p。
   console.log(env.p);
 });
-off();   // 取消
 
-// 想写得宽容一点（跨版本更稳）：
-const payload = env?.p ?? env?.payload ?? env;
+await ctx.bus.publish('my.topic', { n: 1 });     // 权限 rpc:bus
+await off();                                  // 取消订阅
 
 // 只收一次
-ctx.bus.once('my.topic', (env) => {});
+await ctx.bus.once('my.topic', (env) => {});
 ```
 
 **跨窗口只走 bus 广播，不要用 storage 轮询做同步** —— 那是设计上被否掉的做法。
@@ -197,7 +193,7 @@ OS 按下 → Rust handler → app.emit(BROADCAST_EVENT, topic="hotkey:<action>"
 > ⚠️ **一处不对称**：`ctx.onHotkey` 会按 owner 过滤，**但直接
 > `ctx.bus.subscribe('hotkey:x')` 不会** —— 所以一个插件如果猜到别人的 action 名，
 > 能收到那个热键事件。action 名不该被当作秘密，但也不该依赖它来隔离。
-> 见 [COMMS-AUDIT](../COMMS-AUDIT-2026-09-23.md)。
+> 见 [COMMS-AUDIT](../archive/COMMS-AUDIT-2026-09-23.md)。
 
 ### 命令式（运行时增删，**需要 `rpc:hotkey`**）
 
@@ -463,11 +459,11 @@ try {
 ### 拖拽 drop-in —— `ctx.onDrop`（**不需要权限**）
 
 ```js
-const off = ctx.onDrop((paths, info) => {
+const off = await ctx.onDrop((paths, info) => {
   console.log(paths);        // 用户拖进来的路径数组
   console.log(info.viewId);  // 落在哪个视图上
 });
-off.then((un) => un());      // 取消订阅
+await off();               // 取消订阅
 ```
 
 **⚠️ 不要写 HTML5 的 `ondrop`** —— Tauri 的 `dragDropEnabled` **默认开启**，
@@ -523,14 +519,13 @@ off();
 
 ### 拿到路径之后怎么读？
 
-**自己起一个 sidecar 进程读**（`ctx.sidecar`，权限 `rpc:proc`）：
+按访问方式选择：前端经 `ctx.fs.open()` 的原生选择器获取文件引用，使用 `readAt` 分块读取；Sidecar 可直接读取拖放路径。
 
 ```js
 const s = await ctx.sidecar('read', { exe: 'my-reader.exe', args: paths });
 ```
 
-宿主目前提供路径选择与进程接口，未提供通用文件读写 API。`rpc:proc` 允许启动本地程序；
-程序使用当前用户的系统权限，宿主不会把它限制在选择器返回的路径内。
+拖放路径不会自动变成前端可用的文件引用；`ctx.fs` 的句柄授权、分块保存和回收见 [文件读写](#文件读写-ctxfs--bridgefs)。`rpc:proc` 允许启动本地程序，Sidecar 使用当前用户的系统权限自行读写文件。
 路径选择表示用户选了什么，不等于操作系统层面的文件授权。
 
 ## 我要读剪贴板 / 截屏 / 接文件拖放
@@ -769,7 +764,9 @@ await ctx.windows.control(label, 'show', { focus: false });
 
 物理单位要求整数，位置支持有符号 32 位坐标，尺寸要求大于零。用目标显示器的 `scaleFactor` 换算浮窗尺寸，直接把物理屏幕位置交给 `position`。截图像素相对所选显示器，裁剪区域需减去该显示器的物理原点。跨屏区域分别按各屏幕边界裁剪。
 
-桌面验收可运行 `cargo run --locked --manifest-path src-tauri/Cargo.toml --example window-checks`，覆盖真实窗口的重复展示、隐藏、焦点切换和显示器信息。混合缩放、WebView2 内容就绪和不同应用的选区仍需在实际使用环境验证。
+Windows 无激活操作同时保留系统前台窗口和同一 UI 线程中已有窗口的输入焦点；不采用先抢焦点再还原的方式。`focusable: true` 的浮窗展示后仍可由用户点击激活，`focus: false` 不会永久禁止交互。
+
+桌面验收可运行 `cargo run --locked --manifest-path src-tauri/Cargo.toml --example window-checks`，覆盖重复展示/隐藏、焦点能力切换、同线程输入框的 `WM_KILLFOCUS` 计数、显式激活和显示器信息。混合缩放、WebView2 内容就绪和不同应用的选区仍需在实际使用环境验证。
 
 ### 插件窗口**不能操纵自己**
 
@@ -853,89 +850,25 @@ WebView2 下会呈现**彻底穿透的空洞**：
 }
 ```
 
-### 关闭窗口：为什么不能只调 `bridge.close()`
+### 关闭窗口
 
-`bridge.close()` 是异步的，**权限不足时它会 reject**。不 catch 就静默失败 ——
-按钮点了没反应。而且**独立窗口自己没有 `win:manage`**，所以它无法调用
-`windows.control` 自救。
+独立窗口使用 `await bridge.close()`，自绘标题栏拖动使用 `bridge.drag()`。失败会 reject，应向用户显示错误；不要将发送广播成功当作窗口已关闭的确认。
 
-**可靠的做法是让主窗口兜底**（主窗口有 `win:manage`）：
+主窗口通过 `ctx.windows.control` 处理尺寸、位置等操作，需要 `win:manage`。当前控制入口不按插件校验目标窗口归属，插件应只操作自己管理的 label；这是可信插件约定，不是隔离保证。
+
+### `bridge`（独立窗口）与 `ctx`（主窗口）
+
+两者共享数据 SDK；主窗口提供视图和窗口管理，独立窗口提供自身关闭、拖动和释放。完整能力、别名、返回值及替代用法只维护在 [bridge.md](bridge.md)。
+
+插件窗口自行提供 CSS、reset 和组件，不能假设存在宿主 Tailwind 或 `.tb-*` 样式。`ui.notifyOS` 不在 bridge 上；需要 `rpc:notify` 时可直接调用：
 
 ```js
-// 主窗口 activate(ctx) 里：代关
-ctx.bus.subscribe('my.plugin:close-window', async (env) => {
-  const label = env?.p?.label;
-  if (label) await ctx.windows.control(label, 'close').catch(() => {});
-});
-
-// 独立窗口里：三层兜底
-async function closeMe() {
-  try { await bridge.close(); return; } catch {}
-  try { await bridge.bus.publish('my.plugin:close-window', { label: bridge.label }); return; } catch {}
-  window.close();
-}
+await bridge.request('notify', 'send', { title: bridge.manifest.name, body: '构建完成' });
 ```
 
-**注意 label 已经是 `plugin-*` 了**，所以第一层正常就该成功 —— 兜底是防万一。
+`onDrop` 两端均返回 Promise of 取消函数；主窗口回调的 info 为 `{viewId}`，独立窗口为 `{label}`。`i18n.onChange` 同步返回取消函数，回调为原始语言快照。
 
-**窗口操作的分工**：`size` / `position` / `alwaysOnTop` / `clickThrough` 等
-**归创建它的窗口**（主窗口），不在插件窗口自己的权限里 ——
-「能改自己尺寸」和「能被拖动」不是一回事。
-
-自绘标题栏时，插件窗口的 capability 恰好给两个权限：
-`core:window:allow-start-dragging` + `allow-close`。
-用 `bridge.drag()` 拖。参考 `tests/fixtures/plugins/eyecare/`（多窗口 + 自绘 chrome）。
-
-### `bridge`（独立窗口）≠ `ctx`（主窗口）
-
-**它们不是同一个对象，能力也不对等 —— 差异恰好 8 个。**
-
-| | 只有主窗口 `ctx` | 只有插件窗口 `bridge` |
-|---|---|---|
-| 能力 | `ui` · `windows` · `registerView` · `focusView` | `label` · `close` · `drag` · `dispose` |
-
-**其余 33 个能力两边都有**，包括 `i18n` / `fs` / `binary` / `storage` / `bus` / `events` / `onHotkey` / `onDrop` /
-`stream` / `streamRaw` / `uplink` / `sidecar` / `pty` / `clipboard` / `screen` /
-`files` / `log` / `closeStream` / `sessions` / `schemes` / `schema` / `paths` / `protocol` /
-`cleanup`。
-两者是**同一套信封、同一个网关、同一个权限注册表**，所以「插件窗口里少一项能力」
-从来不是因为管道不同，而是因为那一项**本来就只属于某个窗口**。
-
-> **完整矩阵、每一处的「为什么」、以及每一处的替代写法，都在
-> [bridge.md](bridge.md)。** 清单只有那一份 —— 这里不再重复，否则两份会先过期一份。
-
-**所以独立窗口想再开一个窗口，要请主窗口代劳** ——
-`bridge.bus.publish('my.plugin:open-window', {...})`，主窗口订阅后 `ctx.windows.create(...)`。
-**窗口的创建与尺寸控制权专属创建方**，这是刻意的。
-
-**`ui` 整块不在**（`ctx.ui` 的十个成员一个都没有），但它们**不是一回事**：
-
-- **组件工厂**（`el` / `render` / `native` / `node` / `destroy` / `components`）、
-  **站内 toast**（`notify`）、**overlay**（`mountOverlay` / `unmountOverlay`）
-  —— **合理缺席**：观感来自 Tailwind 工具类，toaster 与 overlay 都是外壳的 DOM，
-  而插件窗口两个都不加载（前者还省下 ~122 KB utilities）。
-- **`notifyOS` 是连带缺席**：OS 通知和 DOM / CSS 毫无关系，它只是被放进了 `ui` 命名空间
-  然后跟着整块被跳过了。**替代写法是现成的**：
-
-  ```js
-  // 插件窗口里发系统通知（需要 plugin.json 声明 "rpc:notify"）
-  await bridge.request('notify', 'send', { title: bridge.manifest.name, body: '构建完成' });
-  ```
-
-  注意两点：`title` 这里**没有**「默认插件名」的照顾（服务侧默认是 `"Toolbox"`），
-  而失败会 **reject**（`ctx.ui.notifyOS` 是解析成 `false`），所以要自己 catch。
-
-**插件窗口要富 UI，就用 `.tb-*` 自己搭。** 详见 [bridge.md](bridge.md) §4 与 [ui.md](ui.md)。
-
-**`onDrop` 两边都有，但第二个参数不同**：视图里 `fn(paths, { viewId })`，
-窗口里 `fn(paths, { label })` —— 主窗口要回答「这次拖放是给哪个视图的」，
-而插件窗口只属于一个插件，没有第二个可能的目标。见 [bridge.md](bridge.md) §1。
-
-> **⚠️ 关窗口会释放你开的一切，包括流。** `bridge.dispose()` 在 `beforeunload` 里被调用，
-> 它会关掉你开的 `stream` / `pty` / `sidecar` —— 这一条不是可有可无的清理：那些是宿主侧的
-> **真实进程**，而这个窗口是唯一会关它们的东西（你的 JS 上下文随窗口一起消失）。
-> 曾经它漏了这一半，于是关掉插件窗口会留下跑着的 helper，直到下次启动应用。
-> 用 `bridge.closeStream(ch)` 主动关，或者什么都不做交给 `dispose()`。
+窗口卸载时 dispose 释放本窗口的普通流、PTY 和 stdio Sidecar。显式后台 `sidecars.start` 实例按 [后台生命周期](../LLM.md#原生-sidecar) 管理，保留于页面刷新，不属于普通窗口退出清理。
 
 ### 自绘标题栏：拖拽区会吃掉点击
 

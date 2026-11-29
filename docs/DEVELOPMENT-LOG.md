@@ -1,5 +1,27 @@
 # 开发记录
 
+## 2026-11-29：GitHub 源码更新
+
+- 根据用户确认，将浮窗无激活修复、Windows 回归、SDK 截图类型补全和接口文档对齐整理一并提交到 main。沿用已通过的原生窗口/模型窗口、host-checks 94/94、Node 443/443 和文档/窗口 SDK 53/53 检查，提交前核对暂存范围与差异卫生。
+- Tao 补丁的来源、许可证、原始包哈希和维护说明随源码纳入版本控制；私人记录与 output 临时脚本/日志保留本地。main 推送触发 CI，安装包发布仍使用独立版本标签，本次源码更新不改变 v0.1.8 标签。
+
+## 2026-11-29：同线程浮窗无激活展示修复
+
+- 核实附件中的调用链：host_window_present 在 UI 线程经 present_inactive 调用 Tauri show；Tao 0.37.1 最终使用 SW_SHOW。WS_EX_NOACTIVATE 不会阻止程序主动激活，原先只检查外部前台窗口，漏掉同线程活动窗口及输入焦点。补充回归在旧实现上复现 WM_KILLFOCUS=1，外部前台检查仍通过。
+- 采用仓库内 tao 0.37.1 路径补丁，不修改全局 Cargo 缓存，不绕过 Tauri 的可见状态更新。展示时读取有效 WS_EX_NOACTIVATE 并使用 SW_SHOWNA；同一保护期间跳过 MAXIMIZED 未改变时的冗余 SW_MAXIMIZE，消除第二条激活路径。保留显式激活和最大化操作的原行为。源码只改 window_state.rs 两处，来源、原包哈希、许可证及移除条件见 src-tauri/vendor/tao/README.toolkit.md；锁文件仅替换 Tao 来源，未更新其他依赖版本。
+- 扩展 window-checks：独立应用标识/临时 WebView 数据目录，原生输入框失焦计数、同线程活动窗口和子控件焦点、重复展示/隐藏、focusable 切换、已激活窗口重复展示、最大化尺寸/状态和显式激活。前台锁可能阻止测试应用取得系统前台，所以分别断言前台快照不变和本线程输入焦点已建立，不把无法取得前台当作测试成功。
+- model-window-checks 原来的异步前台快照比较遇到外部应用切换而假失败，已核实两个窗口在测试退出后仍属其他进程。改为统计测试应用自身的 Focused(true) 事件，可捕获短暂激活并允许正常桌面切换；外层等待检查任务的 JoinError，断言 panic 也会退出测试，避免留下空转的事件循环。环境复用、浏览器 PID、并发创建、关闭重开与隐藏窗口零焦点事件均通过；退出仍有 WebView2 类注销 1412 日志，返回码为 0。
+- 已通过 Windows 窗口与模型窗口回归、原生 host-checks 94/94、Node 全量 443/443、后续文档/窗口 SDK 专项 53/53、修改文件 Rust 格式及差异空白检查。未对外部 moment-notes/selection-lens 插件代码作修改；它们的实际联动仍需使用重新编译的宿主验证。本轮不提交或推送，保留之前的文档修改和私人记录。
+
+## 2026-11-28：接口文档对齐与说明精简
+
+- 核对 Tauri 命令、服务 JSON/字节动作、原生 Sidecar 注册、共享 SDK 和字段声明；接口清单保留唯一枚举，ctx/bridge 的完整对等表集中在 bridge.md。修正遗漏的 i18n、过时的“九个服务”和“无字段级 schema”等说明。
+- 修复广播示例未 await 订阅就取消、先发布后订阅及未定义 env 的兼容兜底；删除“宿主没有 fs”的旧结论。明确 raw 单次答复无流 kind 前缀、组合权限可叠加、语言观察与事件订阅返回值不同，以及窗口控制目前不按插件验证目标归属。简化关闭窗口示例，保留错误传播及显式后台实例的生命周期边界。
+- 补全 captureResource 的动态 boolean includeInfo TypeScript 重载，维持 true/false 的精确推导和动态结果的联合类型；共享数据类型覆盖范围明确为部分 SDK。协议与运行时行为未新增。
+- ARCHITECTURE、INTERFACES、PROTOCOL、I18N-UPGRADE 共由 1344 行精简为 753 行；两份旧审计移入 archive，修复引用。移除当前参考中的旧测试数量、历史环境诊断及重复能力清单；文档导航以已发布 v0.1.8 为基线。
+- 加强校验：命令/服务逐名比对，字节动作和 Sidecar 注册单独比对，链接覆盖 SDK、归档及夹具；广播示例通过真实 SDK/hub 执行，截图类型正反例编译通过。Node 全量 443/443、生产构建与差异卫生检查通过，本轮保留本地，未 commit/push；私人记录未改动。
+- 补记上轮交付：提交 6c45721 的 [CI](https://github.com/wuxinoob/toolkit/actions/runs/46116999261) 和 [Release](https://github.com/wuxinoob/toolkit/actions/runs/46116999176) 均成功，v0.1.8 EXE/MSI、签名与 latest.json 已公开；latest 版本及清单/签名对应关系已核验。
+
 ## 2026-11-28：v0.1.8 发布准备与前置检查
 
 - 基于已通过 GitHub CI #24 的 d2d1967 准备 v0.1.8，统一应用配置、npm/Cargo 声明和锁文件中的版本，补充累计模型、Sidecar、截图与语言能力的发布说明。保留失败的 v0.1.7 标签，不将其移动到新源码。

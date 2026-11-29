@@ -51,8 +51,8 @@ export const rpcTransport = {
   /**
    * One request/response round trip.
    * Resolves with the `res` payload; rejects with a ProtocolError built from
-   * an `err` envelope. A protocol-level rejection from Rust (malformed
-   * envelope, unknown service or action) surfaces as code `transport`.
+   * an `err` envelope, including service/action lookup failures. A rejected
+   * invocation (invalid envelope or worker failure) surfaces as `transport`.
    */
   async request({ pluginId, svc, act, params = null, timeoutMs = DEFAULT_TIMEOUT_MS }) {
     const env = Envelope.req(Envelope.nextId(), svc, act, params);

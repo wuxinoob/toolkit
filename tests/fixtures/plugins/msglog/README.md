@@ -71,4 +71,4 @@
 
 `ctx.events`（in-process）回调拿到**裸 payload**，`ctx.bus`（event-bus）拿到**完整信封**
 （payload 在 `env.p`）。本插件按各自的形状写，注释里标了。
-详见 [`docs/COMMS-AUDIT-2026-09-23.md`](../../../docs/COMMS-AUDIT-2026-09-23.md) 第 2 条。
+详见 [`docs/archive/COMMS-AUDIT-2026-09-23.md`](../../../../docs/archive/COMMS-AUDIT-2026-09-23.md) 第 2 条。

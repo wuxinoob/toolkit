@@ -3,8 +3,7 @@
 > 这一页是给**接口维护者**（改宿主的人）看的，不是给插件作者看的。
 > 它只回答一个问题：**改了宿主，怎么保证这套文档不是第二份真相？**
 
-配套阅读：[`../INTERFACE-REVIEW-2026-09-27.md`](../INTERFACE-REVIEW-2026-09-27.md)（接口分了几类、
-每类被什么验证、还欠什么）。
+当前模块边界见 [架构](../ARCHITECTURE.md)，原生入口与动作枚举见 [接口清单](../INTERFACES.md)。历史评审保留于 [archive](../archive/README.md)。
 
 ---
 
@@ -12,15 +11,16 @@
 
 **文档里能被机器读的事实，就不要靠人去记。**
 
-这个仓库已经这么做了两处，插件文档此前是例外：
+现有检查按职责分工：
 
 | 已有的守卫 | 盯什么 | 在哪 |
 |---|---|---|
-| `tests/hygiene.test.mjs` | `INTERFACES.md` 的命令数 == 代码里的 `#[tauri::command]` 数量 | 已有 |
+| `tests/hygiene.test.mjs` | `INTERFACES.md` 的命令名、行数与原生命令逐一对应 | 已有 |
 | `tests/codes.test.mjs` | Rust 与 JS 的错误码清单逐名逐值一致 | 已有 |
-| **`tests/plugin-docs.test.mjs`** | 服务/动作/方案/权限/内置插件/自检项/文档链接，以及 **`ctx` ↔ `bridge` 对等表**与代码是否一致 | **本次新增** |
+| `tests/plugin-docs.test.mjs` | 服务/字节动作/Sidecar 注册、方案、权限与唯一 SDK 对等表；递归检查文档、SDK 和夹具链接 | 已有 |
+| `tests/api-contracts.test.mjs` | 生成字段声明与 TypeScript 正反例 | 已有 |
 
-第三行是这套机制的**入口**。它失败时的报错会直接告诉你哪个数字、文档里该写什么。
+更新接口时运行相关检查，按报错修正定义或文档。
 
 这些检查验证接口清单与正常调用行为。描述权限时，以 [信任边界](../ARCHITECTURE.md#信任边界) 为准；
 单文件加载、缺少 SDK 方法或命名空间目录都不能作为恶意插件隔离的证据。
@@ -162,7 +162,7 @@ const mod = pluginModule(id);                        // 现在
 
 ## 文档卫生的三条硬规则
 
-1. **不重复论证。** 设计取舍写在 `PROTOCOL.md` / `UI.md` / `INTERFACE-REVIEW` 里，
+1. **不重复论证。** 当前取舍写在 `ARCHITECTURE.md` / `PROTOCOL.md` / `UI.md` 里，
    `plugin-dev/*` 只引用结论。同一个论点出现两遍，就会有一份先过期。
 2. **不写第二份清单。** 清单只有一份，其余地方链接过去。数量写在文档里时，
    测试必须盯着它（这就是 `plugin-docs` 存在的原因）。
@@ -173,8 +173,8 @@ const mod = pluginModule(id);                        // 现在
 ## 什么时候该跑什么
 
 ```bash
-npm run test                 # 241 项，含 plugin-docs / hygiene / codes / plugins 审计
-cd src-tauri && cargo run --example host-checks   # 29 条纯逻辑断言（Windows 上 cargo test 不可用）
+npm test
+cargo run --locked --manifest-path src-tauri/Cargo.toml --example host-checks
 ```
 
 `plugin-docs` 的失败信息是**可直接执行**的：它告诉你「文档说 N，代码是 M，改哪个文件」。

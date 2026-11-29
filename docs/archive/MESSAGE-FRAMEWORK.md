@@ -12,7 +12,7 @@
 > **本文是设计来由（历史），不是现状。** 要了解当前接口，看
 > [`INTERFACES.md`](../INTERFACES.md)（清单）、[`PROTOCOL.md`](../PROTOCOL.md)（契约）、
 > [`plugin-dev/`](../plugin-dev/README.md)（插件作者手册）、
-> [`INTERFACE-REVIEW-2026-09-27.md`](../INTERFACE-REVIEW-2026-09-27.md)（接口分类与核查）。
+> [`INTERFACE-REVIEW-2026-09-27.md`](INTERFACE-REVIEW-2026-09-27.md)（接口分类与核查）。
 >
 > 落地后的验证：**应用内自检 15/15 全绿**（含真实 sidecar 往返）、7 插件 / 7 视图全部 active、
 > `cargo test` 39、`node --test` 39、`cargo check --all-targets` 零代码警告、`npm run build` 通过。

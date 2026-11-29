@@ -54,7 +54,7 @@
 | `events` | ✅ | ✅ | 窗口内 `in-process`，零 IPC |
 | `bus` | ✅ | ✅ | 跨窗口广播 |
 | `onHotkey` | ✅ | ✅ | 声明式热键（宿主代注册，按 owner 过滤） |
-| `onDrop` | ✅ | ✅ | 拖进这个窗口的文件。**两边形状一致**（`fn(paths, info)` + 返回取消函数），只有 `info` 的内容不同 —— 见下 |
+| `onDrop` | ✅ | ✅ | 两边均为 `fn(paths, info)`，返回 `Promise<取消函数>`；`info` 内容不同，见下 |
 | `stream` / `streamRaw` / `uplink` / `sidecar` / `pty` | ✅ | ✅ | 数据面全套都在 |
 | `closeStream` | ✅ | ✅ | 关自己开的流，不要权限 |
 | `sessions` / `schemes` / `schema` / `paths` | ✅ | ✅ | 自省与协商面：活会话表、方案表、能力词表、常用目录 |
@@ -64,7 +64,7 @@
 | `close` / `drag` | ❌ | ✅ | 关自己 / 拖自己 —— 只有窗口有「自己」 |
 | `dispose` | ❌ | ✅ | 释放本窗口开的一切（`beforeunload` 里自动调用） |
 | `ui` | ✅ | ❌ | **整块不在**：组件工厂 + toast + OS 通知 + overlay，见 §4 |
-| `windows` | ✅ | ❌ | 窗口的创建与尺寸控制权**专属创建方** |
+| `windows` | ✅ | ❌ | 创建和控制入口在主窗口 ctx，需要 `win:manage`；当前 control 不按插件校验目标窗口归属 |
 | `registerView` / `focusView` | ✅ | ❌ | 视图住在主窗口里 |
 
 > `id` / `pluginId` 与 `rpc` / `request` 是**别名而不是差异**：名字不同，能力相同。

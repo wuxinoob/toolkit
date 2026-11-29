@@ -84,7 +84,7 @@ function serviceSources() {
  * `"ticker"`, not a service. A file-wide scan would quietly add a phantom
  * service and the guard would then demand the doc list it.
  */
-function serviceTable() {
+function serviceDeclarations() {
   const out = new Map();
   for (const file of serviceSources()) {
     const text = readFileSync(file, 'utf8');
@@ -94,10 +94,18 @@ function serviceTable() {
         /fn actions\(&self\)\s*->\s*&'static \[&'static str\]\s*\{\s*&\[([\s\S]*?)\]/,
       );
       assert.ok(name && actions, `cannot extract Service name/actions from ${file}`);
-      out.set(name[1], [...actions[1].matchAll(/"([a-z][a-z0-9_]*)"/g)].map((m) => m[1]));
+      const byteActions = chunk.match(/fn binary_actions\(&self\)\s*->\s*&'static \[&'static str\]\s*\{\s*&\[([\s\S]*?)\]/);
+      out.set(name[1], {
+        actions: [...actions[1].matchAll(/"([a-z][a-z0-9_]*)"/g)].map((m) => m[1]),
+        bytes: [...(byteActions?.[1] ?? '').matchAll(/"([a-zA-Z][a-zA-Z0-9_]*)"/g)].map((m) => m[1]),
+        sidecar: /fn sidecar_handler\s*\(/.test(chunk),
+      });
     }
   }
   return out;
+}
+function serviceTable() {
+  return new Map([...serviceDeclarations()].map(([name, declaration]) => [name, declaration.actions]));
 }
 
 /** The scheme ids declared in `src/protocol/registry.js`. */
@@ -263,7 +271,9 @@ test('INTERFACES.md §2 lists every service with every action it declares', () =
   }
 
   const problems = [];
-  for (const [svc, actions] of serviceTable()) {
+  const declared = serviceTable();
+  assert.deepEqual([...rows.keys()].sort(), [...declared.keys()].sort(), 'service names must match exactly');
+  for (const [svc, actions] of declared) {
     const listed = rows.get(svc);
     if (!listed) {
       problems.push(`${svc}: no row in §2`);
@@ -277,6 +287,21 @@ test('INTERFACES.md §2 lists every service with every action it declares', () =
     }
   }
   assert.deepEqual(problems, [], `docs/INTERFACES.md §2 is out of step with Service::actions():\n  ${problems.join('\n  ')}`);
+});
+
+test('INTERFACES.md distinguishes byte actions and explicitly registered native services', () => {
+  const doc = read('docs', 'INTERFACES.md');
+  const section = doc.slice(doc.indexOf('## 2.'), doc.indexOf('## 3.'));
+  const rows = new Map(section.split('\n').filter(line => /^\|\s*`[a-z][a-z0-9_]*`\s*\|/.test(line)).map(line => {
+    const cells = line.split('|').map(cell => cell.trim());
+    return [cells[1].slice(1,-1), {
+      bytes: [...cells[3].matchAll(/`([a-zA-Z][a-zA-Z0-9_]*)`/g)].map(match => match[1]),
+      sidecar: cells[4] === '支持',
+    }];
+  }));
+  for (const [name, declaration] of serviceDeclarations()) {
+    assert.deepEqual(rows.get(name), {bytes:declaration.bytes, sidecar:declaration.sidecar}, name);
+  }
 });
 
 test('INTERFACES.md states the service and action counts it actually lists', () => {
@@ -445,16 +470,7 @@ test('bridge.md is the single list, and it matches the code exactly', () => {
     new RegExp(`\\*\\*${shared} 个能力两边都有\\*\\*`),
     `bridge.md must open with "**${shared} 个能力两边都有**"`,
   );
-  assert.match(
-    read('docs', 'PROTOCOL.md'),
-    new RegExp(`${shared} capabilities on both sides`),
-    `PROTOCOL.md must say "${shared} capabilities on both sides"`,
-  );
-  assert.match(
-    read('docs', 'plugin-dev', 'api.md'),
-    new RegExp(`\\*\\*其余 ${shared} 个能力两边都有\\*\\*`),
-    `api.md's summary must say "**其余 ${shared} 个能力两边都有**"`,
-  );
+  // Only the canonical matrix carries the count; other pages link to it.
 
   // The bridge column, both directions, is the whole point of the page.
   assert.deepEqual(
@@ -499,19 +515,7 @@ test('api.md links to bridge.md instead of keeping a second copy of the list', (
     .filter((l) => parseParityRow(l));
   assert.deepEqual(duplicated, [], `api.md has grown its own parity table again:\n  ${duplicated.join('\n  ')}`);
 
-  // The one thing api.md DOES name is the headline asymmetry (which side lacks
-  // what), because that is what a reader needs before deciding to click through.
-  // Shortening it to save space is exactly when the names would go stale.
-  const headline = doc.split('\n').find((l) => l.startsWith('| 能力 |'));
-  assert.ok(headline, 'api.md no longer has the "| 能力 | 只有主窗口 … |" summary row');
-  // cells: ['', ' 能力 ', ' <ctx-only> ', ' <bridge-only> ', '']
-  const cells = headline.split('|');
-  const left = cells[2];
-  const right = cells[3];
-  const name = (cell) =>
-    [...cell.matchAll(/`([^`]+)`/g)].map((m) => norm(m[1].split(/[.(]/)[0].trim())).sort();
-  assert.deepEqual(name(left), INTENDED_CTX_ONLY, 'the ctx-only half of api.md\u2019s summary is wrong');
-  assert.deepEqual(name(right), INTENDED_BRIDGE_ONLY, 'the bridge-only half of api.md\u2019s summary is wrong');
+  // Exact one-sided sets are guarded against the canonical bridge matrix above.
 });
 
 test('the manual says where plugin logs actually go', () => {
@@ -672,11 +676,13 @@ test('the status table accounts for every page, so a new one cannot be added qui
  */
 test('every relative page link in the docs resolves to a file that exists', () => {
   const pages = [];
-  for (const dir of ['docs', path.join('docs', 'plugin-dev')]) {
-    for (const name of readdirSync(path.join(root, dir))) {
-      if (name.endsWith('.md')) pages.push(path.join(dir, name));
+  function collect(dir) {
+    for (const entry of readdirSync(path.join(root, dir), {withFileTypes:true})) {
+      if (entry.isDirectory() && !['target', 'node_modules', '.git', 'dist'].includes(entry.name)) collect(path.join(dir, entry.name));
+      else if (entry.isFile() && entry.name.endsWith('.md')) pages.push(path.join(dir, entry.name));
     }
   }
+  for (const dir of ['docs', 'sdk', path.join('tests','fixtures')]) collect(dir);
   pages.push('README.md');
 
   const broken = [];
