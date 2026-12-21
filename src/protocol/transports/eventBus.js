@@ -1,13 +1,8 @@
 /**
  * `event-bus` transport — the cross-window broadcast.
  *
- * Carrier: Tauri events. Codec: json-envelope. Publishing goes through the
- * gateway (`bus/publish`) so the host does the fan-out to every window;
- * subscribing is a single `listen` on one event name, filtered by topic.
- *
- * This is what replaces per-feature polling: the floating widget and any
- * external plugin window subscribe with the same call as a main-window plugin,
- * and the message arrives as an ordinary `evt` envelope.
+ * The native event name determines which WebViews receive the envelope.
+ * Each subscription listens on one route, never both.
  */
 
 import { listen } from '@tauri-apps/api/event';
@@ -16,10 +11,20 @@ import { descriptor } from '../registry.js';
 import { ProtocolError, guard } from '../errors.js';
 import { rpcTransport } from './rpc.js';
 
+// Mirrors services/bus.rs. UTF-8 hex keeps punctuation and Unicode distinct
+// within Tauri's restricted event-name alphabet.
+function topicEvent(topic) {
+  let name = Envelope.BROADCAST_EVENT + '/';
+  for (const byte of new TextEncoder().encode(topic)) {
+    name += byte.toString(16).padStart(2, '0');
+  }
+  return name;
+}
+
 export const eventBusTransport = {
   descriptor: descriptor('event-bus'),
 
-  /** Publish to every window. Fire-and-forget: resolves when the host fanned out. */
+  /** Fire-and-forget: resolves when the host has dispatched the event. */
   async publish({ pluginId, topic, payload = null }) {
     return rpcTransport.request({
       pluginId,
@@ -29,23 +34,18 @@ export const eventBusTransport = {
     });
   },
 
-  /**
-   * Subscribe. `topic` may be a string (exact) or a RegExp. Returns
-   * `{ unsubscribe }`; the host bus never delivers to a window that is gone,
-   * so no cleanup beyond unsubscribe is needed.
-   */
+  /** RegExp and nullish topics opt this WebView into the legacy full bus. */
   async subscribe({ topic, onEvent }) {
-    const matches =
-      topic instanceof RegExp
-        ? (t) => topic.test(t)
-        : topic == null
-          ? () => true
-          : (t) => t === topic;
+    const pattern = topic instanceof RegExp ? new RegExp(topic) : null;
+    const name = pattern || topic == null ? Envelope.BROADCAST_EVENT : topicEvent(topic);
 
-    const unlisten = await listen(Envelope.BROADCAST_EVENT, (event) => {
+    const unlisten = await listen(name, (event) => {
       const env = event?.payload;
       if (!env || env.kind !== Envelope.Kind.EVT) return;
-      if (!matches(env.topic ?? '')) return;
+      if (pattern) {
+        pattern.lastIndex = 0;
+        if (!pattern.test(env.topic ?? '')) return;
+      } else if (topic != null && env.topic !== topic) return;
       try {
         Envelope.validate(env);
       } catch (e) {
@@ -54,7 +54,7 @@ export const eventBusTransport = {
       onEvent(env);
     });
 
-    return { unsubscribe: () => unlisten() };
+    return { unsubscribe: unlisten };
   },
 };
 

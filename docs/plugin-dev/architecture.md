@@ -110,7 +110,7 @@ ctx.stream('ticker', 'ch1', { onFrame })     // 宿主 → 你，推送
 ctx.uplink('ch2', { sink: 'proc' })          // 你 → 宿主，批量
 ctx.sidecar('ch3', { exe: 'helper' })        // 跑你自带的二进制
 ctx.pty('ch4', { program: 'node' })          // 跑一个终端程序
-ctx.bus.publish('topic', payload)            // 广播给所有窗口
+ctx.bus.publish('topic', payload)            // 按主题跨窗口广播
 ```
 
 订阅和发布方法返回 Promise，但回调数据有明确差异：`ctx.events` 收到原始 payload，`ctx.bus` 收到信封（payload 在 `env.p`）。本地事件同步投递，跨窗口广播异步投递；替换方案时必须调整回调，不能只改方法名。两者都不等待异步回调完成，不提供消费背压。
@@ -235,7 +235,7 @@ export async function activate(ctx) {
 | 开一个推送流 | ④ `ctx.stream` | `rpc:stream` |
 | 跑自带的二进制 | ④ `ctx.sidecar` | `rpc:proc` |
 | 开一个终端程序 | ④ `ctx.pty` | `rpc:stream` |
-| 广播给所有窗口 | ④ `ctx.bus.publish` | `rpc:bus` |
+| 按主题跨窗口广播 | ④ `ctx.bus.publish` | `rpc:bus` |
 | **订阅**别人的广播 | ④ `ctx.subscribe` | **不要** |
 | **读自己**的热键 | ③ `ctx.onHotkey` | **不要** |
 | **关闭自己开的**流 | ④ `ctx.closeStream` | **不要**（关比开弱） |

@@ -14,6 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { mockBus } from './helpers/event-bus.mjs';
 
 // `lifecycle.js` now pulls in the component factory (host/ui.js -> Vue SFCs +
 // `import.meta.glob`), none of which Node can resolve. The stub loader fakes the
@@ -52,7 +53,6 @@ function deliver(channel, message, index = 0) {
 
 const kv = new Map();
 const seen = { streamJson: 0, streamRaw: 0, publish: 0, sessions: 0, info: 0, schema: 0, hotkeys: 0 };
-let busHandler = null;
 
 const rawCounter = (n) => {
   const out = new Uint8Array(9);
@@ -114,6 +114,7 @@ const probe = await import('../tests/fixtures/plugins/probe/main.js');
 
 /** A gateway that answers exactly what the probe's sweep needs. */
 function installGateway() {
+  const bus = mockBus(callbacks);
   invokeImpl = async (cmd, args) => {
     // --- control plane ---------------------------------------------------
     if (cmd === 'plugin_rpc') {
@@ -185,13 +186,8 @@ function installGateway() {
       }
       if (svc === 'bus' && act === 'publish') {
         seen.publish += 1;
-        // the host fans it out; deliver it to this window's listener
-        assert.ok(busHandler, 'bus.publish happened before subscribe');
-        callbacks.get(busHandler)({
-          event: 'ump://evt',
-          id: seen.publish,
-          payload: { v: 1, kind: 'evt', topic: p.topic, p: p.payload },
-        });
+        const ids = bus.emit({ v: 1, kind: 'evt', topic: p.topic, p: p.payload });
+        assert.equal(ids.length, 1, 'probe should receive its broadcast once');
         return res({ topic: p.topic, delivered: true });
       }
       throw new Error(`probe called an unexpected service: ${svc}/${act}`);
@@ -222,14 +218,9 @@ function installGateway() {
     if (cmd === 'plugin_stream_close') return { stopped: true };
 
     // --- events ----------------------------------------------------------
-    if (cmd === 'plugin:event|listen') {
-      busHandler = args.handler;
-      return 1;
-    }
-    if (cmd === 'plugin:event|unlisten') return null;
-
-    throw new Error(`unexpected invoke: ${cmd}`);
+    return bus.invoke(cmd, args);
   };
+  return bus;
 }
 
 // ----------------------------------- tests ------------------------------------
@@ -283,4 +274,18 @@ test('the plugin registered its view through the same ctx contract as built-ins'
   assert.ok(view, 'view was not registered');
   assert.equal(view.title, 'Plane Probe');
   assert.equal(typeof view.render, 'function');
+});
+
+test('onHotkey listens only to its topic and still filters by owner', async () => {
+  const bus = installGateway();
+  const ctx = buildCtx({ manifest: { id: 'hk.demo', permissions: [] } }, { track() {} });
+  const got = [];
+  const off = await ctx.onHotkey('summon', (env) => got.push(env.svc));
+  assert.deepEqual(bus.emit({ v: 1, kind: 'evt', topic: 'eyecare.state' }), []);
+  for (const svc of ['other', 'hk.demo']) {
+    bus.emit({ v: 1, kind: 'evt', topic: 'hotkey:summon', svc, p: { key: 'ctrl+g' } });
+  }
+  assert.deepEqual(got, ['hk.demo']);
+  await off();
+  assert.equal(bus.listeners.size, 0);
 });

@@ -8,7 +8,7 @@
  *   hub.stream(...)     a host push stream               (scheme: channel-json | channel-raw)
  *   hub.sidecar(...)    talk to a plugin-shipped backend (scheme: stdio-line)
  *   hub.pty(...)        run a command-line subprocess    (scheme: pty-stream)
- *   hub.publish(...)    broadcast to every window        (scheme: event-bus)
+ *   hub.publish(...)    broadcast by topic               (scheme: event-bus)
  *   hub.subscribe(...)  receive broadcasts anywhere      (scheme: event-bus)
  *   hub.local(...)      same-window events, zero IPC     (scheme: in-process)
  *
@@ -235,6 +235,10 @@ export function trafficReport() {
     out.push({ key, framesPerSec: Math.round(fps), bytesPerSec: Math.round(bps) });
   }
   return out.sort((a, b) => b.framesPerSec - a.framesPerSec);
+}
+
+function reportUnlistenError(error) {
+  console.warn('[bus] could not remove listener', error);
 }
 
 export class MessageHub {
@@ -526,7 +530,7 @@ export class MessageHub {
   // ------------------------------- broadcast ---------------------------------
 
   /**
-   * Publish to every window. `scheme` defaults to the cross-window bus; pass
+   * Publish by topic. `scheme` defaults to the cross-window bus; pass
    * 'in-process' when the message genuinely cannot leave this window.
    */
   publish(pluginId, topic, payload = null, { scheme = 'event-bus' } = {}) {
@@ -538,8 +542,22 @@ export class MessageHub {
    * Subscribe. Defaults to the cross-window bus so the same code works in the
    * main window and in a secondary window.
    */
-  async subscribe(pluginId, topic, onEvent, { scheme = 'event-bus' } = {}) {
+  async subscribe(pluginId, topic, onEvent, { scheme = 'event-bus', once = false } = {}) {
     assertSupports(scheme, Capability.PUSH);
+    const trafficKey = `${scheme} "${topic}"`;
+
+    // A listener can fire or its owner can go away while listen() is pending.
+    // Detach synchronously, then release the native registration exactly once.
+    const owned = this.subscriptions.get(pluginId) ?? new Set();
+    this.subscriptions.set(pluginId, owned);
+    let sub;
+    const off = async () => {
+      if (!owned.delete(off)) return;
+      if (!owned.size) this.subscriptions.delete(pluginId);
+      onEvent = null;
+      return sub?.unsubscribe();
+    };
+    owned.add(off);
 
     // The arrival side. Wrapping the callback here is the only place that sees
     // EVERY delivery on EVERY scheme; the alternative is one trace point per
@@ -551,21 +569,26 @@ export class MessageHub {
     // `in-process` never leaves this window, so it costs no IPC and is not
     // metered: a same-window event storm is a plugin's own CPU, not a queue
     // that can kill the bridge.
-    const trafficKey = `${scheme} "${topic}"`;
     const wrapped = (delivered) => {
+      if (!owned.has(off)) return;
+      const callback = onEvent;
+      if (once) void off().catch(reportUnlistenError);
       if (scheme !== 'in-process') noteTraffic(trafficKey);
       if (TRACE) {
         trace('evt', '<-', pluginId, `${scheme} "${topic}"`, preview(delivered?.p ?? delivered));
       }
-      return onEvent?.(delivered);
+      return callback?.(delivered);
     };
 
-    const sub = await transport(scheme).subscribe({ pluginId, topic, onEvent: wrapped });
+    try {
+      sub = await transport(scheme).subscribe({ pluginId, topic, onEvent: wrapped });
+    } catch (error) {
+      await off();
+      throw error;
+    }
+    if (!owned.has(off)) await sub.unsubscribe();
     if (TRACE) trace('sub', '<-', pluginId, `${scheme} "${topic}"`);
-
-    if (!this.subscriptions.has(pluginId)) this.subscriptions.set(pluginId, []);
-    this.subscriptions.get(pluginId).push(sub.unsubscribe);
-    return sub.unsubscribe;
+    return off;
   }
 
   /** Same-window, zero-IPC event (a thin alias that makes the intent explicit). */
@@ -577,18 +600,8 @@ export class MessageHub {
    * Subscribe for exactly one delivery. Same signature as `subscribe`, so a
    * caller can swap between them — and between schemes — without changing shape.
    */
-  async once(pluginId, topic, onEvent, { scheme = 'event-bus' } = {}) {
-    let off;
-    off = await this.subscribe(
-      pluginId,
-      topic,
-      (payload) => {
-        off?.();
-        onEvent(payload);
-      },
-      { scheme },
-    );
-    return off;
+  once(pluginId, topic, onEvent, { scheme = 'event-bus' } = {}) {
+    return this.subscribe(pluginId, topic, onEvent, { scheme, once: true });
   }
 
   /**
@@ -604,15 +617,9 @@ export class MessageHub {
 
   /** Drop every subscription a plugin registered. */
   dropSubscriptions(pluginId) {
-    const fns = this.subscriptions.get(pluginId) ?? [];
-    for (const off of fns) {
-      try {
-        off();
-      } catch {
-        /* already gone */
-      }
+    for (const off of this.subscriptions.get(pluginId) ?? []) {
+      void off().catch(reportUnlistenError);
     }
-    this.subscriptions.delete(pluginId);
   }
 
   // ------------------------------ introspection -------------------------------

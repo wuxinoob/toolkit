@@ -43,8 +43,13 @@ export function createPluginSdk(id, manifest, disposer) {
       return handle;
     });
   });
-  const subscribe = (scheme, topic, fn, once = false) =>
-    own(hub[once ? 'once' : 'subscribe'](id, topic, fn, { scheme }), (off) => off());
+  const subscribe = (scheme, topic, fn, once = false) => {
+    // A native event can arrive while disposal is still awaiting listen().
+    const receive = (event) => {
+      if (!disposer.closed) return fn?.(event);
+    };
+    return own(hub[once ? 'once' : 'subscribe'](id, topic, receive, { scheme }), (off) => off());
+  };
   const publish = (scheme, topic, payload) => scheme === 'event-bus'
     ? gate('bus', () => hub.publish(id, topic, payload, { scheme }))
     : hub.publish(id, topic, payload, { scheme });

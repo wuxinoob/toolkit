@@ -13,6 +13,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockBus } from './helpers/event-bus.mjs';
 
 // ------------------------------ environment shims -----------------------------
 const callbacks = new Map();
@@ -377,18 +378,13 @@ test('channel-raw: the same producer over the binary wire yields the same envelo
 
 test('event-bus: publish goes through the gateway and subscribe receives the evt envelope', async () => {
   let publishArgs = null;
-  let handlerId = null;
+  const bus = mockBus(callbacks);
   invokeImpl = async (cmd, args) => {
     if (cmd === 'plugin_rpc') {
       publishArgs = args;
       return resEnv({ topic: 'lab.ping', delivered: true });
     }
-    if (cmd === 'plugin:event|listen') {
-      handlerId = args.handler;
-      return 1;
-    }
-    if (cmd === 'plugin:event|unlisten') return null;
-    throw new Error(`unexpected ${cmd}`);
+    return bus.invoke(cmd, args);
   };
 
   const got = [];
@@ -400,17 +396,89 @@ test('event-bus: publish goes through the gateway and subscribe receives the evt
   assert.equal(publishArgs.msg.act, 'publish');
   assert.deepEqual(publishArgs.msg.p, { topic: 'lab.ping', payload: { n: 5 } });
 
-  // the host fans the envelope out; every window's listener sees the same shape
   const evt = Envelope.evt('lab.ping', { n: 5 });
-  callbacks.get(handlerId)({ event: Envelope.BROADCAST_EVENT, id: 1, payload: evt });
+  assert.deepEqual(bus.emit(evt), [1]);
   assert.equal(got.length, 1);
   assert.equal(got[0].topic, 'lab.ping');
   assert.equal(got[0].p.n, 5);
 
-  // a different topic must be filtered out, not delivered
-  callbacks.get(handlerId)({ event: Envelope.BROADCAST_EVENT, id: 2, payload: Envelope.evt('other', {}) });
-  assert.equal(got.length, 1, 'topic filter must apply');
+  assert.deepEqual(bus.emit(Envelope.evt('other', {})), [], 'filtered before JS');
+  const listener = bus.listeners.get(1);
+  assert.equal(listener.event, 'ump://evt/6c61622e70696e67');
+  const late = callbacks.get(listener.handler);
+  late({ payload: Envelope.evt('other', {}) });
+  assert.equal(got.length, 1, 'still verify the envelope topic');
   await off();
+  await off();
+  hub.dropSubscriptions('p.bus');
+  late({ payload: evt });
+  assert.equal(got.length, 1);
+  assert.equal(bus.listeners.size, 0);
+  assert.equal(hub.subscriptions.has('p.bus'), false);
+});
+
+test('event-bus: exact, regex, full and legacy subscribers use one route each', async () => {
+  const bus = mockBus(callbacks);
+  invokeImpl = bus.invoke;
+  const topic = '护眼.🌙/%';
+  const evt = Envelope.evt(topic, { state: 'ready' });
+  const got = [];
+  const record = (name) => (env) => got.push([name, env.topic]);
+  await hub.subscribe('one', topic, record('one'));
+  await hub.subscribe('two', topic, record('two'));
+  await hub.subscribe('other', '护眼_🌙/%', record('other'));
+  const pattern = /^护眼\./g;
+  pattern.lastIndex = 2;
+  await hub.subscribe('watch', pattern, record('regex'));
+  await hub.subscribe('watch', null, record('all'));
+  const { listen } = await import('@tauri-apps/api/event');
+  const legacyOff = await listen(Envelope.BROADCAST_EVENT, ({ payload }) => record('legacy')(payload));
+  assert.equal(Envelope.BROADCAST_EVENT, 'ump://evt');
+  assert.equal(bus.listeners.get(1).event, 'ump://evt/e68aa4e79cbc2ef09f8c992f25');
+  assert.equal(bus.listeners.size, 6);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(bus.emit(evt), [1, 2, 4, 5, 6]);
+    assert.deepEqual(got.splice(0), ['one', 'two', 'regex', 'all', 'legacy'].map(name => [name, topic]));
+  }
+  assert.equal(pattern.lastIndex, 2, 'leave caller regexp untouched');
+  assert.deepEqual(bus.emit(Envelope.evt('lab.ping')), [4, 5, 6]);
+  assert.deepEqual(got, [['all', 'lab.ping'], ['legacy', 'lab.ping']]);
+  hub.dropSubscriptions('watch');
+  await legacyOff();
+  hub.dropSubscriptions('one');
+  assert.deepEqual(bus.emit(evt), [2], 'unrelated and disposed listeners receive no native callback');
+  hub.dropSubscriptions('two');
+  hub.dropSubscriptions('other');
+  assert.equal(bus.listeners.size, 0);
+});
+
+test('event-bus: once and teardown are effective even before listen resolves', async () => {
+  const bus = mockBus(callbacks);
+  let finish;
+  invokeImpl = (cmd, args) => {
+    const result = bus.invoke(cmd, args);
+    if (cmd === 'plugin:event|listen') return new Promise(resolve => { finish = () => resolve(result); });
+    return result;
+  };
+  const evt = Envelope.evt('ready');
+  const got = [];
+  const first = hub.once('late', 'ready', () => got.push('once'));
+  bus.emit(evt);
+  bus.emit(evt);
+  finish();
+  await (await first)();
+  assert.deepEqual(got, ['once']);
+  assert.equal(bus.listeners.size, 0);
+  const next = hub.subscribe('late', 'ready', () => got.push('late'));
+  hub.dropSubscriptions('late');
+  bus.emit(evt);
+  finish();
+  await next;
+  assert.deepEqual(got, ['once']);
+  assert.equal(bus.listeners.size, 0);
+  invokeImpl = async () => { throw new Error('registration failed'); };
+  await assert.rejects(hub.subscribe('late', 'ready', () => {}), /registration failed/);
+  assert.equal(hub.subscriptions.has('late'), false);
 });
 
 // ------------------------------ stdio-line scheme ------------------------------

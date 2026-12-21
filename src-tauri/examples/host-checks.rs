@@ -40,6 +40,63 @@ fn check(name: &str, ok: bool, detail: &str) {
     }
 }
 
+fn bus_checks() {
+    use toolkit_lib::protocol::envelope::BROADCAST_EVENT;
+    use toolkit_lib::services::bus;
+
+    let topic = "护眼.🌙/%";
+    let params = json!({ "topic": topic, "payload": { "image": "x".repeat(2 * 1024 * 1024) } });
+    let original = params["payload"]["image"].as_str().unwrap().as_ptr();
+    let env = bus::publication("demo", params).unwrap();
+    check(
+        "bus-moves-payload",
+        original == env.p["image"].as_str().unwrap().as_ptr(),
+        "the event owns the original nested string allocation",
+    );
+    let mut routes = Vec::new();
+    bus::emit_with(env, |event, wire| {
+        routes.push((event.to_owned(), wire));
+        Ok(())
+    })
+    .unwrap();
+    let received = json_envelope::decode(&routes[0].1).unwrap();
+    check(
+        "bus-native-routes",
+        routes.len() == 2
+            && routes[0].0 == "ump://evt/e68aa4e79cbc2ef09f8c992f25"
+            && routes[1].0 == "ump://evt"
+            && routes[0].1 == routes[1].1
+            && received.topic.as_deref() == Some(topic)
+            && received.svc.as_deref() == Some("demo")
+            && received.p["image"].as_str().unwrap().len() == 2 * 1024 * 1024,
+        "exact and legacy routes carry the same evt envelope",
+    );
+    let mut hotkey = Envelope::evt(hotkey::topic_for("summon"), json!({ "key": "ctrl+g" }));
+    hotkey.svc = Some("demo".into());
+    let mut attempted = Vec::new();
+    let result = bus::emit_with(hotkey, |event, _| {
+        attempted.push(event.to_owned());
+        if event == BROADCAST_EVENT {
+            Ok(())
+        } else {
+            Err(tauri::Error::WebviewNotFound)
+        }
+    });
+    check(
+        "bus-hotkey-failure",
+        result.is_err() && attempted == ["ump://evt/686f746b65793a73756d6d6f6e", BROADCAST_EVENT],
+        "a failed exact route does not suppress legacy hotkeys or report success",
+    );
+    check(
+        "bus-publication-params",
+        bus::publication("demo", json!({ "topic": "a" })).unwrap().p.is_null()
+            && [Value::Null, json!({}), json!({ "topic": "" }), json!({ "topic": 5 })]
+                .into_iter()
+                .all(|p| bus::publication("demo", p).unwrap_err().code == "bad_params"),
+        "payload is optional and topic must be a non-empty string",
+    );
+}
+
 fn binary_checks() {
     use toolkit_lib::binary_ipc::{
         decode_fallback, TransferKey, Transfers, MAX_CHUNK_BYTES, MAX_TRANSFER_BYTES,
@@ -477,6 +534,7 @@ fn main() {
             "encoding stops at the output byte budget",
         );
     }
+    bus_checks();
     binary_checks();
     clipboard_and_checksum_checks();
     file_checks();

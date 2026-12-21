@@ -94,6 +94,33 @@ for (const surface of ['ctx', 'bridge']) {
       hub.subscribe = original;
     }
   });
+
+  test(`${surface}: pending bus callbacks cannot enter a disposed plugin`, async () => {
+    let finish;
+    let deliver;
+    let releases = 0;
+    invokeImpl = (cmd, args) => {
+      if (cmd === 'plugin:event|listen') {
+        deliver = args.handler;
+        return new Promise(resolve => { finish = resolve; });
+      }
+      assert.equal(cmd, 'plugin:event|unlisten');
+      releases++;
+    };
+    const id = `bus.${surface}`;
+    const { sdk, dispose } = create(id);
+    let hits = 0;
+    const pending = sdk.bus.subscribe('ready', () => hits++);
+    const closing = dispose();
+    deliver({ payload: { v: 1, kind: 'evt', topic: 'ready' } });
+    finish(42);
+    const off = await pending;
+    await closing;
+    await off();
+    assert.equal(hits, 0);
+    assert.equal(releases, 1);
+    assert.equal(hub.subscriptions.has(id), false);
+  });
 }
 
 /** A host that accepts everything the bridge might open. */

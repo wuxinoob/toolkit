@@ -1,22 +1,52 @@
-//! `bus` service: the cross-window broadcast.
-//!
-//! The frontend event bus is a per-window `Map`, so anything that must reach
-//! *another* window (the floating widget, an external plugin window) cannot
-//! use it. Rather than a bespoke mechanism per feature, publishing goes
-//! through the same gateway as everything else and the host fans it out:
-//!
-//!   plugin JS --plugin_rpc(bus/publish)--> Rust `app.emit` --> every window
-//!
-//! Subscribers in any window just `listen(BROADCAST_EVENT)` and filter by
-//! topic, so the same code works in-window and cross-window. This replaces
-//! the old 250 ms storage poll.
+//! Cross-window events. Tauri checks event names before evaluating a script
+//! in a WebView. Only regex, catch-all and legacy listeners need the full bus.
 
 use serde_json::{json, Value};
+use std::fmt::Write;
 use tauri::Emitter;
 
 use super::{Service, ServiceError};
+use crate::protocol::codec::json_envelope;
 use crate::protocol::codes::code;
 use crate::protocol::envelope::{Envelope, BROADCAST_EVENT};
+
+/// Mirror eventBus.js. Even a dot is illegal in a Tauri event name.
+fn topic_event(topic: &str) -> String {
+    let mut name = format!("{BROADCAST_EVENT}/");
+    name.reserve(topic.len() * 2);
+    for byte in topic.bytes() {
+        write!(name, "{byte:02x}").unwrap();
+    }
+    name
+}
+
+/// Move the RPC payload into the event, including any large nested values.
+pub fn publication(plugin_id: &str, mut params: Value) -> Result<Envelope, ServiceError> {
+    let payload = params.get_mut("payload").map(Value::take).unwrap_or_default();
+    let topic = params
+        .get("topic")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ServiceError::bad_params("expected non-empty string param `topic`"))?;
+    let mut env = Envelope::evt(topic, payload);
+    env.svc = Some(plugin_id.to_string());
+    Ok(env)
+}
+
+/// Both bus publications and hotkeys use these routes. emit_str takes an owned
+/// JSON string, so serialize once and release the payload before the wire copy.
+pub fn emit_with(
+    env: Envelope,
+    mut emit: impl FnMut(&str, String) -> tauri::Result<()>,
+) -> Result<(), ServiceError> {
+    let topic = env.topic.as_deref().ok_or_else(|| ServiceError::bad_params("missing topic"))?;
+    let event = topic_event(topic);
+    let wire = json_envelope::encode(&env)?;
+    drop(env);
+    let exact = emit(&event, wire.clone());
+    let legacy = emit(BROADCAST_EVENT, wire);
+    exact.and(legacy).map_err(|e| ServiceError::internal(format!("broadcast: {e}")))
+}
 
 pub struct BusService;
 
@@ -37,18 +67,10 @@ impl Service for BusService {
     ) -> Result<Value, ServiceError> {
         match action {
             "publish" => {
-                let topic = params
-                    .get("topic")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| ServiceError::bad_params("missing string param `topic`"))?;
-                let payload = params.get("payload").cloned().unwrap_or(Value::Null);
-                // The publisher travels with the event so subscribers can
-                // ignore their own echoes without guessing.
-                let mut env = Envelope::evt(topic, payload);
-                env.svc = Some(plugin_id.to_string());
-                app.emit(BROADCAST_EVENT, &env)
-                    .map_err(|e| format!("broadcast: {e}"))?;
-                Ok(json!({ "topic": topic, "delivered": true }))
+                let env = publication(plugin_id, params)?;
+                let ack = json!({ "topic": env.topic, "delivered": true });
+                emit_with(env, |event, wire| app.emit_str(event, wire))?;
+                Ok(ack)
             }
             _ => Err(ServiceError::new(code::UNKNOWN_ACTION, format!("unknown action `bus/{action}`"))),
         }

@@ -18,8 +18,7 @@ use serde_json::Value;
 /// reject mismatched versions up front instead of failing deep in a service.
 pub const PROTOCOL_VERSION: u8 = 1;
 
-/// The event name a broadcast (`evt`) is delivered under, so a single
-/// `listen()` in every window receives the whole host bus.
+/// Full bus for legacy and pattern listeners. Exact routes append /<topic hex>.
 pub const BROADCAST_EVENT: &str = "ump://evt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

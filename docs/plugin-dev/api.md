@@ -78,7 +78,11 @@ await off();                                  // 取消订阅
 await ctx.bus.once('my.topic', (env) => {});
 ```
 
-**跨窗口只走 bus 广播，不要用 storage 轮询做同步** —— 那是设计上被否掉的做法。
+**优先用非空字符串订阅具体主题**，例如 `'my.topic'`。宿主在投递到窗口前按主题筛选，区分大小写，支持点号和中文。`'*'` 只匹配字面值。发布需要 `rpc:bus`，订阅无需权限，主题不能用来隔离敏感数据。
+
+- `subscribe` 和 `once` 也接受正则表达式、`null` 或 `undefined`。正则在窗口内过滤，后两者接收全部消息。这三种写法都会让所在窗口接收完整总线流量，包括其他插件的大消息。多个订阅独立生效。
+- 隐藏窗口会保留订阅。只在可见时使用的数据可以在隐藏时 `await off()`，显示时重新订阅并主动请求最新状态。保持必要的控制消息订阅，避免错过唤醒请求。
+- `off()` 可以重复调用，`once` 在首次匹配时自动退订。停用插件或销毁插件窗口时宿主也会释放监听。主窗口的 `ctx.bus` 和插件窗口的 `bridge.bus` 规则相同。
 
 两种事件入口：
 
@@ -140,8 +144,8 @@ ctx.onHotkey('toggle', (env) => {
 ### 事件是怎么送到你的
 
 ```
-OS 按下  →  Rust handler  →  app.emit(evt, topic = "hotkey:<action>")
-         →  JS listen(BROADCAST_EVENT)  →  按 topic 分发  →  ctx.onHotkey
+OS 按下 → Rust handler → 总线按 hotkey:<action> 分发
+        → 订阅窗口按 env.svc 过滤 → ctx.onHotkey
 ```
 
 **信封里带着 owner**（`env.svc`）—— 所以**别的插件碰巧用了同名 action 时你收不到**。
@@ -167,12 +171,6 @@ ctx.onHotkey('e', () => ctx.ui.notifyOS('跑完了'));          // 系统通知
 
 ### 底层是统一的：热键**就是**事件总线上的一个保留 topic
 
-```
-OS 按下 → Rust handler → app.emit(BROADCAST_EVENT, topic="hotkey:<action>")
-        → 每个窗口的 listen(BROADCAST_EVENT)
-        → 按 topic 分发 → ctx.onHotkey
-```
-
 **`ctx.onHotkey(action, fn)` 是 `ctx.bus.subscribe('hotkey:' + action, fn)` 的薄包装**，
 只多了一层 owner 过滤（`env.svc` 带着谁注册的，忽略别人的同名 action）。
 
@@ -181,14 +179,11 @@ OS 按下 → Rust handler → app.emit(BROADCAST_EVENT, topic="hotkey:<action>"
 
 | 触发源 | 走哪条路 | 能呼出窗口吗 |
 |---|---|---|
-| 热键 | OS → `app.emit` → `hotkey:<action>` | ✅ |
+| 热键 | OS → 总线主题 `hotkey:<action>` | ✅ |
 | 按钮 | 普通 DOM 事件 | ✅ |
-| bus 广播 | 网关 → `app.emit` | ✅ |
+| bus 广播 | 网关 → 总线主题 | ✅ |
 | 定时器 | 普通 JS | ✅ |
 | 窗口内事件 | `in-process` Map（零 IPC） | ✅ |
-
-**热键和 bus 共用同一个载体**（`app.emit` + `listen(BROADCAST_EVENT)`），
-区别只在 topic 前缀和包装。
 
 > ⚠️ **一处不对称**：`ctx.onHotkey` 会按 owner 过滤，**但直接
 > `ctx.bus.subscribe('hotkey:x')` 不会** —— 所以一个插件如果猜到别人的 action 名，

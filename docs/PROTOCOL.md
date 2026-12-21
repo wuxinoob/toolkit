@@ -142,7 +142,7 @@ Ask what the traffic *is*, not which API is convenient:
 | a call whose answer is bytes (one screenshot, one file) | `rpc-raw` |
 | the host keeps sending after the call returns | `channel-json` |
 | the same, but the payload keeps coming (terminal output, frames) | `channel-raw` |
-| every window must hear it | `event-bus` |
+| other windows subscribe to this topic | `event-bus` |
 | a plugin-shipped native helper | `stdio-line` |
 | a command-line program in a pseudo-terminal | `pty-stream` |
 | a same-window subscriber that must pay nothing | `in-process` |
@@ -204,6 +204,10 @@ Plugins use the shared SDK instead of importing Tauri. Method signatures, parame
 `subscribe` / `once` / `publish` return promises on every event scheme, including in-process. Await subscription before publishing when the first message matters; await the returned unsubscribe function when releasing it.
 
 `ctx.events` callbacks receive the raw payload. `ctx.bus` and the default top-level event-bus callbacks receive an `evt` envelope with the payload in `env.p`. Changing schemes can require changing callback payload handling. Publishing does not await asynchronous listeners or acknowledge business consumption.
+
+For `event-bus`, each subscription registers **one** Tauri event name. Exact strings use `ump://evt/<lowercase hex of UTF-8 topic bytes>`. Tauri filters by event name before evaluating a script in a WebView. A `RegExp` listens to all messages and filters locally. A null or undefined topic accepts all messages. Both use the legacy `protocol.broadcastEvent` (`ump://evt`). No window subscribes to that route by default.
+
+The host sends ordinary publications and hotkeys on both routes, encoding the envelope once and copying the encoded string for the second `emit_str`. A WebView with both kinds of listener may receive two scripts. Each matching subscription fires once per publication. Hidden windows keep their subscriptions. Topics provide routing only, with no confidentiality or replay.
 
 `i18n.onChange` is a local state observer outside these event-scheme methods: it synchronously returns an unsubscribe function and delivers a raw locale snapshot without initial replay. `onDrop` returns a promise of an unsubscribe function on both window surfaces. See the API page for each method's return type.
 
@@ -311,8 +315,8 @@ Each operation checks its service permission and any additional data/resource pe
 | `channel-json`, `channel-raw` | `rpc:stream` | the push data plane |
 | `pty-stream` | `rpc:stream` | same data plane (a terminal stream) |
 | `stdio-line` | `rpc:proc` | running a binary the plugin shipped is its own, stronger capability |
-| `event-bus` **publish** | `rpc:bus` | publishing reaches every window |
-| `event-bus` **subscribe** | — | a passive listener costs nothing and cannot affect another window |
+| `event-bus` **publish** | `rpc:bus` | delivers to subscribed windows |
+| `event-bus` **subscribe** | — | passive listener, prefer an exact topic to limit traffic |
 | `in-process` | — | no IPC, nothing to gate |
 | window control (`ctx.windows`) | `win:manage` | |
 | `ctx.sessions()` / `ctx.schema()` | `rpc:host` | host-wide queries |

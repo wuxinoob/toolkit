@@ -8,8 +8,8 @@
 //!
 //! ```text
 //!   manifest.contributes.hotkeys  ->  host registers at activate
-//!   OS press  ->  Rust handler  ->  app.emit(evt topic=hotkey:<action>)
-//!              ->  every window's listener  ->  ctx.onHotkey(action, fn)
+//!   OS press  ->  Rust handler  ->  bus event on hotkey:<action>
+//!              ->  subscribed windows  ->  ctx.onHotkey(action, fn)
 //! ```
 //!
 //! Registration is declarative: the manifest entry IS the declaration, so the
@@ -26,7 +26,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use super::{Service, ServiceError};
 use crate::protocol::codes::code;
 use crate::host::registry::HOST_IDENTITY;
-use crate::protocol::envelope::{Envelope, BROADCAST_EVENT};
+use crate::protocol::envelope::Envelope;
 
 /// Who a registration belongs to.
 ///
@@ -162,7 +162,9 @@ impl Service for HotkeyService {
                         // the owner travels with the event so a subscriber can
                         // ignore another plugin's hotkey with the same action
                         env.svc = Some(owner_for_handler.clone());
-                        let _ = app_for_handler.emit(BROADCAST_EVENT, &env);
+                        let _ = super::bus::emit_with(env, |event, wire| {
+                            app_for_handler.emit_str(event, wire)
+                        });
                     })
                     .map_err(|e| format!("register `{key}`: {e}"))?;
 
