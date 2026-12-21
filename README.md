@@ -26,6 +26,8 @@
 
 具体工具可以由插件扩展；宿主提供通用能力，工具的业务流程由插件实现。示例插件与测试夹具见 [tests/fixtures](tests/fixtures/README.md)，不等同于默认安装的功能清单。
 
+[aria2 下载插件](plugins/aria2/README.md)可手动安装到 Toolkit，管理链接、磁力和种子下载，并通过图形界面配置 aria2 引擎。
+
 ## 插件商店
 
 插件目录与发布包维护在 **[wuxinoob/toolkit_plugins](https://github.com/wuxinoob/toolkit_plugins)**。打开软件侧栏的 **插件商店**，即可浏览、安装和更新目录中的扩展；也可在该仓库查看插件源码与说明。

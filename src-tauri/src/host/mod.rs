@@ -9,4 +9,5 @@
 //! what they declared.
 
 pub mod registry;
+pub mod shutdown;
 pub mod windows;

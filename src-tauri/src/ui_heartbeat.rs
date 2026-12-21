@@ -338,6 +338,10 @@ fn notify_ui_dead(app: &tauri::AppHandle) {
 
 /// One tick. Public so the setup hook reads as one line.
 pub fn tick(app: &tauri::AppHandle) {
+    // Exit preparation owns the last renderer lifetime and restart decision.
+    if app.state::<crate::host::shutdown::Shutdown>().started() {
+        return;
+    }
     // A hidden window is not an outage: the user put it in the tray, so
     // nothing they can see is broken. But the moment it comes BACK, the
     // silence that accumulated while it was away must not be read as a

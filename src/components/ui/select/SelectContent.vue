@@ -16,7 +16,7 @@ defineOptions({
 })
 
 const props = withDefaults(
-  defineProps<SelectContentProps & { class?: HTMLAttributes["class"]; portalTo?: string }>(),
+  defineProps<SelectContentProps & { class?: HTMLAttributes["class"]; portalTo?: string | HTMLElement }>(),
   {
     position: "popper",
   },

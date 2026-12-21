@@ -735,6 +735,20 @@ async fn host_update_check(window: tauri::WebviewWindow) -> Result<Value, String
     }
 }
 
+#[tauri::command]
+async fn host_shutdown_pending(
+    window: tauri::WebviewWindow,
+) -> Result<Option<host::shutdown::Request>, String> {
+    require_main(&window)?;
+    Ok(window.state::<host::shutdown::Shutdown>().pending())
+}
+
+#[tauri::command]
+async fn host_shutdown_complete(window: tauri::WebviewWindow, id: u64) -> Result<bool, String> {
+    require_main(&window)?;
+    Ok(window.state::<host::shutdown::Shutdown>().complete(id))
+}
+
 /// 下载并安装更新，然后由安装器把新版本拉起来。
 ///
 /// 三个平台事实决定了这个函数长什么样（都在更新器 crate 的 Windows 实现里）：
@@ -873,6 +887,7 @@ pub fn run() {
     console_exit::install();
 
     tauri::Builder::default()
+        .manage(host::shutdown::Shutdown::default())
         .manage(binary_ipc::Transfers::default())
         .manage(file_ipc::FileHandles::default())
         .on_page_load(|webview, payload| {
@@ -940,6 +955,8 @@ pub fn run() {
             host_autostart_set,
             host_update_check,
             host_update_install,
+            host_shutdown_pending,
+            host_shutdown_complete,
             plugin_dialog,
             services::external::plugin_scan,
             services::external::plugin_info,
@@ -1023,23 +1040,12 @@ pub fn run() {
                         }
                         show_main_window(app);
                     }
-                    // Restart goes through `request_restart`, NOT `restart`.
-                    //
-                    // `AppHandle::restart` on the main thread SKIPS the exit
-                    // events ("we cannot guarantee their delivery") and calls
-                    // `cleanup_before_exit` + `process::restart` directly — so
-                    // `RunEvent::Exit` never runs, `kill_all()` never runs, and
-                    // every live pty / sidecar would be orphaned by the very
-                    // button meant to clean up. `request_restart` posts the exit
-                    // request instead: the loop emits `Exit`, our handler below
-                    // drains the sessions, and only then does Tauri spawn the
-                    // new instance. (The menu callback is on the main thread, so
-                    // this distinction is not academic — `restart` would take
-                    // the fast path every time.)
-                    "restart" => app.request_restart(),
-                    // The ONE real exit path. `RunEvent::Exit` runs the session
-                    // drain (sidecars, streams and ptys alike), so quitting from
-                    // here is a graceful shutdown — not a process kill.
+                    // Prepare plugins before request_restart. Main-thread restart
+                    // skips Exit and would orphan PTY/Sidecar sessions; requesting
+                    // restart preserves the native drain, but cannot be delayed
+                    // through prevent_exit once its exit code is posted.
+                    "restart" => host::shutdown::request(app, host::shutdown::Action::Restart),
+                    // ExitRequested gives ordinary quit the same preparation.
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -1111,7 +1117,9 @@ pub fn run() {
                     // is then the only way back, and the user has to know to
                     // click it. `RECREATING` means WE destroyed it on purpose
                     // (the rebuild rung), which builds its own replacement.
-                    if !ui_heartbeat::RECREATING.load(std::sync::atomic::Ordering::SeqCst) {
+                    if !ui_heartbeat::RECREATING.load(std::sync::atomic::Ordering::SeqCst)
+                        && !app.state::<host::shutdown::Shutdown>().started()
+                    {
                         // Debounced: a failing build must not spin.
                         static LAST: std::sync::atomic::AtomicU64 =
                             std::sync::atomic::AtomicU64::new(0);
@@ -1131,6 +1139,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| match event {
+            tauri::RunEvent::ExitRequested {
+                api, code: Some(code), ..
+            } if code != tauri::RESTART_EXIT_CODE
+                && !app.state::<host::shutdown::Shutdown>().finishing() =>
+            {
+                api.prevent_exit();
+                host::shutdown::request(app, host::shutdown::Action::Exit(code));
+            }
             // The watchdog rebuilds the main webview by destroying it, and
             // destroying the LAST window asks the app to exit — which would
             // drain every session and quit, the opposite of "rebuild the UI".

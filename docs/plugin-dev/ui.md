@@ -75,7 +75,7 @@ render(root, el('div', { class: 'tb-pane tb-pane-pad' },
 |---|---|
 | `.tb-btn` + `.tb-btn-primary` / `.tb-btn-ghost` / `.tb-btn-danger` / `.tb-btn-sm` | 按钮 |
 | `.tb-icon-btn` / `.tb-icon-btn-danger` | 方形图标按钮 |
-| `.tb-input` / `.tb-input-inline` / `.tb-textarea` / `.tb-select` | 输入类 |
+| `.tb-input` / `.tb-input-inline` / `.tb-textarea` / `.tb-select` | 输入类，`.tb-select` 只美化原生下拉的收起状态 |
 | `.tb-field` / `.tb-label` | 表单字段 + 标签 |
 
 ### 状态与文字
@@ -126,7 +126,7 @@ el('button', { variant: 'default', size: 'sm' }, 'Go');
 el('card', {}, el('card-header', {}, el('card-title', {}, 'T')));
 ```
 
-**tag 名 = `.tb-*` 类去掉 `tb-` 前缀** —— 只有一份词汇表，工厂不可能和 CSS 漂移。
+组件 tag 以 `ctx.ui.components()` 返回的词汇表为准。`.tb-*` 类也可直接用于手写 DOM。
 
 **为什么优先用它**：
 
@@ -199,6 +199,26 @@ const tags = ctx.ui.components();   // → ['accordion', 'alert', 'button', 'car
 返回宿主这一刻真正装上的组件名，也就是 `el(tag, …)` 接受的那一套。
 **用它而不是照抄文档里的清单** —— 文档给的是节选，这个方法给的是实况。
 拼错的 tag 不会静默失败：`el('cardd', …)` 会在调用处抛「unknown tag」。
+
+### 下拉菜单优先用宿主 Select
+
+普通单选下拉使用 `ctx.ui.el('select', …)`。触发按钮和展开的列表都跟随 Toolkit 主题，宿主组件负责键盘操作和焦点管理。把当前值传给 `modelValue`，在 `onUpdate:modelValue` 更新状态后重新渲染。
+
+```js
+const { el, render } = ctx.ui;
+let mode = 'local';
+const draw = () => render(root, el('select', {
+  modelValue: mode,
+  'onUpdate:modelValue': (value) => { mode = value; draw(); },
+},
+el('select-trigger', { 'aria-label': '引擎模式', style: 'width:100%;' }, el('select-value')),
+el('select-content', {},
+  el('select-item', { value: 'local' }, '本机引擎'),
+  el('select-item', { value: 'remote' }, '已有 RPC'))));
+draw();
+```
+
+需要原生 `FormData` 等浏览器行为时使用 `ctx.ui.native('select', { class: 'tb-select' }, …)`。展开的列表由浏览器以当前明暗主题绘制。
 
 ---
 

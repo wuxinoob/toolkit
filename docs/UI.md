@@ -283,17 +283,18 @@ shape. The base layer sets it from `--color-brand`, which is why a plain
 
 | control part | why CSS cannot touch it |
 |---|---|
-| the `<select>` **dropdown popup** | drawn by the OS/WebView compositor, not the page |
+| the default native `<select>` **dropdown popup** | drawn by the OS/WebView, outside the `.tb-select` styling |
 | `<input type="date">` calendar popup | same |
 | `<input type="color">` picker | same |
 | window titlebar / frame | belongs to the OS; the app draws its own chrome instead |
 | scrollbars | reachable — but only via `scrollbar-color` / `::-webkit-scrollbar`, not general CSS |
 
-For all of tier 3 the only lever is `color-scheme`, which flips light/dark and
-nothing else. `theme.js` sets it, so a dropdown opened over the light theme is at
-least light. **The practical rule this project follows: style the *closed* control
-completely, and let `color-scheme` cover the popup.** Replacing a `<select>` with a
-custom listbox is the only way to style the popup, and it is rarely worth it.
+Use Toolkit’s **Select** component for ordinary dropdowns so the trigger and the
+expanded menu both follow the active theme. External plugins can render it with
+`ctx.ui.el('select', …)` and the `select-trigger`, `select-value`, `select-content`
+and `select-item` components. For native form behavior, use `<select class="tb-select">`.
+The class styles the closed native control, and `color-scheme` sets the light or
+dark appearance of its browser-rendered popup. See [the plugin UI guide](plugin-dev/ui.md#下拉菜单优先用宿主-select).
 
 ## Giving external plugins more freedom
 
@@ -410,7 +411,7 @@ Level 4 lands first.
 | `.tb-card` `.tb-card-head` `.tb-card-body` `.tb-card-foot` | a titled surface |
 | `.tb-btn` `-primary` `-danger` `-ghost` `-sm` | actions |
 | `.tb-icon-btn` `-danger` | a square button holding one glyph (row actions, tab close) |
-| `.tb-input` `.tb-select` `.tb-textarea` `.tb-input-inline` `.tb-field` `.tb-label` `.tb-hint` | forms |
+| `.tb-input` `.tb-select` `.tb-textarea` `.tb-input-inline` `.tb-field` `.tb-label` `.tb-hint` | forms, including the closed native select |
 | `.tb-list` `.tb-row` `.tb-row-label` `.tb-row-actions` | selectable rows (state is `aria-selected`) |
 | `.tb-pane` `-pad` | an inset surface: terminal, log, rendered document |
 | `.tb-tabs` `.tb-tab` | a tab strip (state is `aria-selected`) |

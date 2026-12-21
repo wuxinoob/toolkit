@@ -83,6 +83,9 @@ jobs:
       - name: Screen geometry and window selectors
         run: cargo run --locked --manifest-path src-tauri/Cargo.toml --example screen-checks
 
+      - name: Bounded plugin save before native exit
+        run: cargo run --locked --manifest-path src-tauri/Cargo.toml --example shutdown-checks
+
       - name: Language preferences and native messages
         run: cargo run --locked --manifest-path src-tauri/Cargo.toml --example locale-checks
 

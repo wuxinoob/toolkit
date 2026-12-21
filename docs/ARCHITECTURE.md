@@ -66,6 +66,8 @@ JSON/raw RPC 查同一服务表；binary/fs 字节读写用专用命令和资源
 
 普通 stdio Sidecar 跟随窗口生命周期。sidecars.start 创建的显式后台实例保留于页面刷新，插件停用或宿主退出时回收；不自动重放付费请求、不承诺跨宿主重启恢复任务。
 
+显式退出先由原生 shutdown 协调器发起准备，主页面等待插件 deactivate 和逆序 cleanup，确认后再进入原有 Exit 回收。重启必须在准备后才调用 request_restart：Tauri 的重启退出码无法被 prevent_exit 延迟。跨插件并发、同插件停用合并，第一条退出意图生效；原生独立线程持有 10 秒总期限，不依赖 renderer 或 Tokio worker 回答。隐藏至托盘和页面刷新不发起准备。强退、断电及安装器直接结束进程仍需依赖后端检查点；详细契约见 [生命周期](plugin-dev/api.md#退出重启与保存)。
+
 ## 原生执行边界
 
 宿主命令使用 async 入口，短时同步 IO 提交 blocking pool，持续 IO 使用独立线程，网络等待使用异步运行时。async fn 本身不会把内部同步 IO 变为非阻塞操作。PTY reader 与 waiter 分持读取和子进程职责，退出通知与原生资源回收分别验证。
@@ -131,5 +133,6 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --example <入口>
 | llm-checks | 模拟 HTTP、取消、原生 Sidecar 与资源交接 |
 | model-window-checks | 真实 WebView2 模型窗口；需要可用运行时 |
 | window-checks | 外部前台、同线程活动窗口/输入框失焦计数与展示状态；需要 Windows 桌面 |
+| shutdown-checks | 原生退出/重启保存顺序、重复请求、失联总期限与后台会话刷新保留/退出回收 |
 
 测试验证可见行为、字段及枚举一致性，不要求 SDK 必须写成某种对象字面量。自动回归不等于真实供应商、安装升级或长期运行的验证。

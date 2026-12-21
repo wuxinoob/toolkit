@@ -243,9 +243,11 @@
      in every engine without replacing the control.
      `color-scheme` (set from theme.js) covers the rest: scrollbars, spinners,
      and — the one that matters most — the <select> dropdown popup, which is
-     drawn by the OS/WebView and cannot be styled by any CSS at all. That is
-     exactly why the design system ships `.tb-select` for the closed state and
-     accepts the popup as-is; see docs/UI.md. */
+     drawn by the OS/WebView for the default native appearance. That is
+     why `.tb-select` styles the closed native control. For ordinary selections
+     use the themed Select from `ctx.ui` (`select-trigger`, `select-content`,
+     `select-item`) so the expanded menu follows Toolkit too. Reserve the
+     native control for browser form behavior; see docs/plugin-dev/ui.md. */
   input[type='checkbox'],
   input[type='radio'],
   input[type='range'],

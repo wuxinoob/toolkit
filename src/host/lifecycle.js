@@ -11,6 +11,18 @@ export { Disposer } from './disposer.js';
 
 /** Host identity: used for calls the host makes on a plugin's behalf. */
 const HOST_ID = '__host__';
+const livePlugins = new Set();
+let exitPreparation;
+
+/** Stop every active/activating plugin concurrently under the native deadline. */
+export function prepareExit() {
+  if (exitPreparation) return exitPreparation;
+  // Close activation first: an async activation must not escape the snapshot.
+  exitPreparation = Promise.resolve();
+  return exitPreparation = Promise.allSettled(
+    [...livePlugins].map(plugin => deactivate(plugin, { silent: true })),
+  );
+}
 
 export function setPluginState(id, status, error = null) {
   const p = store.plugins.find((x) => x.manifest.id === id);
@@ -181,9 +193,9 @@ function applyThemeContribution(plugin, ctx) {
 
 // Failed activation and normal deactivation release the same owned state.
 async function releasePlugin(plugin) {
+  await plugin._disposer?.run();
   await releaseHotkeys(plugin);
   clearPluginTheme(plugin.manifest.id);
-  await plugin._disposer?.run();
   // Explicit plugin deactivation also owns native background instances, which
   // deliberately survive a page reload and are absent from the JS disposer.
   const permissions = plugin.manifest.permissions ?? [];
@@ -192,6 +204,7 @@ async function releasePlugin(plugin) {
   if (permissions.includes('rpc:llm')) await hub.request(plugin.manifest.id, 'llm', 'cancel_all', { scope: 'plugin' }).catch(e => console.warn('[lifecycle] model cleanup failed', e));
   plugin._disposer = null;
   plugin._ctx = null;
+  livePlugins.delete(plugin);
   hub.dropSubscriptions(plugin.manifest.id);
   // Only change selection if this plugin owned it; preserve shell pages.
   const owned = store.views
@@ -204,13 +217,14 @@ async function releasePlugin(plugin) {
   }
 }
 
-export async function activate(plugin, { silent = false } = {}) {
+async function activatePlugin(plugin, { silent = false } = {}) {
   if (plugin._ctx) return; // already active
   try {
     // The component factory is loaded ONCE, before any plugin activates, so a
     // plugin's `ctx.ui.el(...)` can stay synchronous — a plugin builds its DOM
     // inside a synchronous render callback.
     await loadUiKit();
+    if (exitPreparation) return;
     const disposer = new Disposer();
     const ctx = buildCtx(plugin, disposer);
     plugin._disposer = disposer;
@@ -230,7 +244,20 @@ export async function activate(plugin, { silent = false } = {}) {
   }
 }
 
-export async function deactivate(plugin, { silent = false } = {}) {
+export function activate(plugin, options = {}) {
+  if (plugin._activating) return plugin._activating;
+  if (exitPreparation || plugin._ctx) return Promise.resolve();
+  livePlugins.add(plugin);
+  const work = activatePlugin(plugin, options).finally(() => {
+    plugin._activating = null;
+    if (!plugin._ctx) livePlugins.delete(plugin);
+  });
+  plugin._activating = work;
+  return work;
+}
+
+async function deactivatePlugin(plugin, { silent = false } = {}) {
+  await plugin._activating;
   if (!plugin._ctx) return;
   try {
     if (typeof plugin.deactivate === 'function') await plugin.deactivate(plugin._ctx);
@@ -241,6 +268,13 @@ export async function deactivate(plugin, { silent = false } = {}) {
     setPluginState(plugin.manifest.id, 'inactive');
     if (!silent) toast(`${plugin.manifest.name} disabled`, 'info', 2000);
   }
+}
+
+export function deactivate(plugin, options = {}) {
+  if (plugin._deactivating) return plugin._deactivating;
+  const work = deactivatePlugin(plugin, options).finally(() => { plugin._deactivating = null; });
+  plugin._deactivating = work;
+  return work;
 }
 
 /**

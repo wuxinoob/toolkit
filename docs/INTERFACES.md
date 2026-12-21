@@ -2,7 +2,7 @@
 
 本文只维护原生命令、服务动作和传输入口。参数与返回值见 [插件 API](plugin-dev/api.md) 和 [字段契约](../sdk/contracts.json)；模块职责与已知限制见 [架构](ARCHITECTURE.md)。历史评审收录于 [archive](archive/README.md)。
 
-## 1. 原生入口：30 个命令
+## 1. 原生入口：32 个命令
 
 范围为 src-tauri/src 下的宿主命令，包含模型设置与语言偏好。项目内 PTY 插件另有兼容命令，不计入本表；生命周期见 [冻结根因](FREEZE-ROOT-CAUSE.md)。
 
@@ -38,6 +38,8 @@
 | 28 | `host_llm_admin` | 模型配置、凭据写入和短测试 | 独立模型设置页 | 宿主管理 | 仅 `host-llm-settings` 窗口 |
 | 29 | `host_locale_get` | 读取宿主语言快照与修订号 | 各 WebView 入口 | 宿主偏好 | 只读；不含插件业务数据 |
 | 30 | `host_locale_set` | 原子保存语言偏好，更新托盘并广播新快照 | Settings 语言选择 | 宿主偏好 | 仅主窗口 |
+| 31 | `host_shutdown_pending` | 读取尚未完成的退出准备请求，补上页面监听安装前的请求 | `host/shutdown.js` | 宿主生命周期 | 仅主窗口 |
+| 32 | `host_shutdown_complete` | 确认指定退出准备请求结束，不表示所有数据均持久化成功 | 同上 | 宿主生命周期 | 仅主窗口；请求编号必须匹配 |
 
 插件通过公共 SDK 使用数据入口，宿主通过管理入口加载插件、管理窗口和偏好。命令的异步与阻塞工作分工见 [原生执行边界](ARCHITECTURE.md#原生执行边界)。
 

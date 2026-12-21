@@ -445,14 +445,18 @@ test('closing the main window hides it, and the tray is the only way out', () =>
   assert.match(lib, /MenuItem::with_id\(app, "restart"/, 'the tray menu must offer a restart');
   assert.match(
     lib,
-    /"restart" => app\.request_restart\(\)/,
-    'restart must be REQUESTED so RunEvent::Exit still drains sessions — app.restart() skips it on the main thread',
+    /"restart" => host::shutdown::request\(app, host::shutdown::Action::Restart\)/,
+    'restart must wait for the save phase before requesting the native restart',
   );
   assert.doesNotMatch(
     lib,
     /"restart" => app\.restart\(\)/,
     'app.restart() from a menu callback orphans every live session',
   );
+
+  const shutdown = readFileSync(new URL('../src-tauri/src/host/shutdown.rs', import.meta.url), 'utf8');
+  assert.match(shutdown, /Action::Restart => worker\.request_restart\(\)/,
+    'final restart must still emit RunEvent::Exit to drain native resources');
 
   // A UI reload is the recovery path for "the window stopped responding", and
   // it must not double as "kill my terminals": a reload re-runs boot(), and

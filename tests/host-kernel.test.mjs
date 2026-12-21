@@ -56,6 +56,7 @@ const {
   adoptNewPlugin,
   setHotkey,
   Disposer,
+  prepareExit,
 } = await import('../src/host/lifecycle.js');
 const { store, closeToTray, saveSettings } = await import('../src/host/store.js');
 const { hub } = await import('../src/protocol/hub.js');
@@ -761,4 +762,44 @@ test('the host service keeps its write actions host-only', () => {
   // And the action is actually declared, or the gateway rejects it before the
   // guard is ever reached.
   assert.match(rs, /"stop_session",/, 'stop_session must be in host actions()');
+});
+
+test('app exit awaits all scopes, shares concurrent deactivation and blocks new activation', async () => {
+  const trace=[];
+  let finishSave, finishActivation, entered;
+  const started=new Promise(resolve=>{entered=resolve;});
+  invokeImpl=async () => undefined;
+  const a={manifest:{id:'exit.a',name:'A'},activate(ctx) {
+    ctx.cleanup(async()=>{ await new Promise(resolve=>{finishSave=resolve;}); trace.push('saved-a'); });
+  }};
+  const b={manifest:{id:'exit.b',name:'B'},activate(ctx) {
+    ctx.cleanup(()=>{ trace.push('failed-b'); throw Error('save failed'); });
+  }};
+  const c={manifest:{id:'exit.c',name:'C'},async activate(ctx) {
+    entered();
+    await new Promise(resolve=>{finishActivation=resolve;});
+    ctx.cleanup(()=>trace.push('saved-c'));
+  }};
+  await activate(a,{silent:true});
+  await activate(b,{silent:true});
+  const activating=activate(c,{silent:true});
+  await started;
+  assert.equal(activate(c,{silent:true}),activating,'a second activation joins the pending one');
+  const saving=prepareExit();
+  assert.equal(prepareExit(),saving);
+  assert.equal(deactivate(a,{silent:true}),a._deactivating);
+  let late=false;
+  await activate({manifest:{id:'exit.late',name:'Late'},activate(){late=true;}},{silent:true});
+  assert.equal(late,false);
+  finishActivation();
+  await activating;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(a._ctx!==null,true,'resources stay live while the cleanup is saving');
+  finishSave();
+  await saving;
+  assert.ok(trace.includes('failed-b'));
+  assert.ok(trace.includes('saved-a')&&trace.includes('saved-c'));
+  assert.equal(a._ctx,null);
+  assert.equal(b._ctx,null);
+  assert.equal(c._ctx,null);
 });

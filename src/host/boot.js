@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
 
 import { store, saveSettings, toast, closeToTray } from './store.js';
 import { armBeacon, disarmBeacon } from './liveness.js';
@@ -11,6 +12,10 @@ import { withTimeout } from '../protocol/transports/rpc.js';
 import { events, DROP_TOPIC } from './events.js';
 import { loadUiKit } from './ui.js';
 import { checkForUpdate } from './updater.js';
+import { createShutdownClient } from './shutdown.js';
+import { prepareExit } from './lifecycle.js';
+
+const shutdown = createShutdownClient({ listen, invoke, prepare: prepareExit });
 
 /** Global hotkey that summons (shows + focuses) the main window. */
 /** Host identity: the only caller allowed to revoke a plugin registration. */
@@ -456,6 +461,8 @@ export async function boot() {
 
   await report(`--- boot ${new Date().toISOString()} ---`);
   try {
+    await shutdown.install().catch(error => console.warn('[shutdown] listener unavailable', error));
+    if (shutdown.preparing) return;
     const startup = performance.getEntriesByType('mark')
       .filter((entry) => entry.name.startsWith('toolkit:'))
       .map((entry) => `${entry.name.slice('toolkit:'.length)} ${Math.round(entry.startTime)}`);
