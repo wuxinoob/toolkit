@@ -17,6 +17,7 @@
 | [ui.md](ui.md) | 界面怎么做：组件工厂 + 令牌 |
 | [storage.md](storage.md) | 插件配置 KV 的并发与落盘；文件内容使用 API 页的 fs |
 | [debugging.md](debugging.md) | 出问题时按什么顺序查（**归因手册**） |
+| [performance.md](performance.md) | 常驻浮窗、消息分流、鼠标输入和逐项对照测试 |
 | [recipes.md](recipes.md) | 常见功能的完整最小实现 |
 | [MAINTENANCE.md](MAINTENANCE.md) | **给接口维护者**：改了宿主，怎么保证这份手册不是第二份真相 |
 
@@ -36,7 +37,9 @@
 | [manifest.md](manifest.md) | 已更新 | 权限集合与代码**双向**比对（多写少写都失败） |
 | [api.md](api.md) | 已更新 | 引用唯一 bridge 矩阵；数据类型和关键调用示例需运行或编译通过 |
 | [ui.md](ui.md) | 已更新 | 组件词汇表数量、`.tb-*` 类名必须在 CSS 里真的存在 |
+| [performance.md](performance.md) | 2026-12-22 | 护眼与划词的性能设计、测试边界及回归方法 |
 | [debugging.md](debugging.md) | 已更新 | 15 项自检；`ctx.log` 的落点说法 |
+| [performance.md](performance.md) | 常驻浮窗、消息分流、鼠标输入和逐项对照测试 |
 | [recipes.md](recipes.md) | 已更新 | 引用的示例路径必须存在 |
 | [storage.md](storage.md) | 已核对 | 引用的路径与命令名（存在性由路径测试覆盖） |
 | [MAINTENANCE.md](MAINTENANCE.md) | 面向维护者 | 改宿主时的操作清单 |
