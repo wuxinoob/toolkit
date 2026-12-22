@@ -1,7 +1,7 @@
 {
   "id": "aria2.downloads",
   "name": "aria2 下载",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "api": 14,
   "entry": "main.js",
   "description": "通过 aria2 管理链接、种子和磁力下载，配置下载引擎。",

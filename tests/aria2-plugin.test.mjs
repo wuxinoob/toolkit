@@ -231,3 +231,17 @@ test('unresponsive owned RPC returns at the shared shutdown deadline', async t =
   f.state.owned=false;
   await manager.dispose();
 });
+
+test('an occupied engine port cannot redirect or stop an existing download queue', async t => {
+  const f = shutdownContext();
+  const manager = createManager(f.ctx, () => {});
+  t.mock.method(globalThis, 'fetch', async () => { throw Error('unexpected RPC'); });
+  const task = { gid: 'existing', status: 'paused' };
+  manager.state.tasks = [task];
+  await assert.rejects(manager.connect({mode:'remote', endpoint:'http://127.0.0.1:4567/jsonrpc'}), /请先停止/);
+  await assert.rejects(manager.connect({mode:'local', port:17790}), /请先停止/);
+  assert.deepEqual(manager.state.tasks, [task]);
+  assert.equal(f.state.forced, 0);
+  f.state.owned = false;
+  await manager.dispose();
+});

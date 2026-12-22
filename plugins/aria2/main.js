@@ -1,5 +1,5 @@
 // Toolkit loads this entry as a single ES module from a Blob URL.
-const manifest = { id: 'aria2.downloads', name: 'aria2 下载', version: '0.2.0' };
+const manifest = { id: 'aria2.downloads', name: 'aria2 下载', version: '0.2.1' };
 const ENGINE = 'aria2-engine';
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:6800/jsonrpc';
 const DEFAULT_CONNECTION = { mode: 'local', port: 16800, endpoint: DEFAULT_ENDPOINT, secret: '' };
@@ -381,7 +381,7 @@ export function createManager(ctx, paint) {
       if (disposing || lifetime.signal.aborted) return;
       paint();
       refreshTimer = setInterval(() => {
-        if (visible() && !state.busy && !document.hidden) void refresh();
+        if (state.client && visible() && !state.busy && !document.hidden) void refresh();
       }, 1700);
     });
     return ready;
@@ -1134,22 +1134,37 @@ function buildView(root, ctx, manager) {
 
   function updateRow(row, task) {
     const { title, meta, progress, fill, actions } = row;
-    row.task = task;
+    const previous = row.task;
+    row.task = task; // Actions must always see fresh file/URI data, even on an unchanged row.
     const name = taskName(task);
+    const enabled = canAct();
+    if (previous && row.enabled === enabled && row.name === name &&
+        previous.status === task.status && previous.seeder === task.seeder &&
+        previous.totalLength === task.totalLength && previous.completedLength === task.completedLength &&
+        previous.downloadSpeed === task.downloadSpeed && previous.uploadSpeed === task.uploadSpeed &&
+        previous.errorMessage === task.errorMessage && previous.errorCode === task.errorCode) return;
+    row.enabled = enabled;
+    if (row.name !== name) {
+      row.name = name;
+      title.textContent = name;
+      title.title = name;
+    }
     const total = Number(task.totalLength) || 0;
     const completed = Number(task.completedLength) || 0;
     const percent = total ? Math.round(Math.min(1, completed / total) * 100) : task.status === 'complete' ? 100 : 0;
-    title.textContent = name;
-    title.title = name;
-    title.disabled = !canAct();
+    if (title.disabled === enabled) title.disabled = !enabled;
     const eta = remainingTime(task);
-    meta.textContent = [taskStatus(task), `${byteSize(completed)} / ${total ? byteSize(total) : '未知'}`,
+    const details = [taskStatus(task), `${byteSize(completed)} / ${total ? byteSize(total) : '未知'}`,
       `${percent}%`, ...(task.status === 'active' ? [`↓ ${byteSize(task.downloadSpeed)}/s`, `↑ ${byteSize(task.uploadSpeed)}/s`] : []),
       eta && `剩余约 ${eta}`, task.status === 'error' && (task.errorMessage || `错误 ${task.errorCode}`)].filter(Boolean).join(' · ');
-    progress.setAttribute('aria-valuenow', String(percent));
-    fill.style.width = `${percent}%`;
-    fill.style.background = task.status === 'complete' ? 'var(--color-success)' : 'var(--color-brand)';
+    if (meta.textContent !== details) meta.textContent = details;
+    if (row.percent !== percent) {
+      row.percent = percent;
+      progress.setAttribute('aria-valuenow', String(percent));
+      fill.style.width = String(percent) + '%';
+    }
     if (row.actionStatus !== task.status) {
+      fill.style.background = task.status === 'complete' ? 'var(--color-success)' : 'var(--color-brand)';
       const controls = [];
       if (task.status === 'active' || task.status === 'waiting') controls.push(button('暂停',
         () => void manager.run(() => manager.taskAction('pause', [row.task.gid])), 'tb-btn-sm'));
@@ -1168,15 +1183,22 @@ function buildView(root, ctx, manager) {
       actions.replaceChildren(...controls);
       row.actionStatus = task.status;
     }
-    for (const control of actions.children) control.disabled = !canAct();
+    for (const control of actions.children) {
+      if (control.disabled === enabled) control.disabled = !enabled;
+    }
+  }
+
+  function setMetric(key, value) {
+    const node = metrics.get(key);
+    if (node.textContent !== String(value)) node.textContent = value;
   }
 
   function paintTasks() {
     const stats = online() ? state.stats : {};
-    metrics.get('download').textContent = stats.downloadSpeed === undefined ? '—' : `${byteSize(stats.downloadSpeed)}/s`;
-    metrics.get('upload').textContent = stats.uploadSpeed === undefined ? '—' : `${byteSize(stats.uploadSpeed)}/s`;
-    metrics.get('active').textContent = stats.numActive ?? '—';
-    metrics.get('waiting').textContent = stats.numWaiting ?? '—';
+    setMetric('download', stats.downloadSpeed === undefined ? '—' : `${byteSize(stats.downloadSpeed)}/s`);
+    setMetric('upload', stats.uploadSpeed === undefined ? '—' : `${byteSize(stats.uploadSpeed)}/s`);
+    setMetric('active', stats.numActive ?? '—');
+    setMetric('waiting', stats.numWaiting ?? '—');
     const query = search.value.trim().toLowerCase();
     const currentFilter = state.view.filter;
     const available = online() ? state.tasks : [];
